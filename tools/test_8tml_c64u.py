@@ -96,6 +96,8 @@ def main():
                         help="Also test native 8SS/text storage and shipping recovery/Save As; not physical keys")
     parser.add_argument("--recovery-only", action="store_true",
                         help="With --multiformat, isolate shipping recovery/Save As with full restoration")
+    parser.add_argument("--publisher-mouse", action="store_true",
+                        help="Use firmware REST mouse input to open and leave the local picker")
     parser.add_argument("--publisher-acceptance", action="store_true",
                         help="Publish disposable 8SS/TXT sources through the existing dedicated t8wn.com key")
     parser.add_argument("--keep-package", action="store_true",
@@ -109,8 +111,8 @@ def main():
         parser.error("--recovery-only requires --multiformat without --storage-only/--settings-only")
     if args.source_benchmark and not args.storage_only:
         parser.error("--source-benchmark requires --storage-only")
-    if args.publisher_acceptance and (args.storage_only or args.settings_only or args.recovery_only):
-        parser.error("--publisher-acceptance requires full shipping acceptance")
+    if (args.publisher_acceptance or args.publisher_mouse) and (args.storage_only or args.settings_only or args.recovery_only):
+        parser.error("Publisher checks require a full shipping acceptance run")
     if not 15 <= args.startup_timeout <= 1800:
         parser.error("--startup-timeout must be between 15 and 1800 seconds")
     out = args.output.resolve()
@@ -242,6 +244,15 @@ def main():
                            ("RAM Expansion Unit", "Enabled"), ("REU Size", "16 MB")):
         assert settings.get(name) == expected, \
             f"Enable {name}: {expected} in C64 and Cartridge Settings before testing"
+    if args.publisher_mouse:
+        # release_all detaches the injected mouse. Take ownership only if the
+        # input API starts idle, and leave the user's actual settings alone.
+        inputs = json.loads(api("machine:input"))
+        assert not inputs["mouse"]["attached"] and not inputs["keyboard"]["inputs"]
+        assert not any(port["inputs"] for port in inputs["joysticks"])
+        options = json.loads(api("configs/U64%20Specific%20Settings"))["U64 Specific Settings"]
+        assert options["Mouse Mode"] == "Mouse" and int(options["Mouse Sensitivity"]) == 8
+        assert options["Mouse Acceleration"] == "Off"
     assert "READY." in screen("before") and mem(0xc6, 1) == b"\0", "Need idle BASIC"
     assert mem(int.from_bytes(mem(0x2b, 2), "little"), 2) == b"\0\0", "Existing BASIC program"
     benchmark_before = mem(0xc500, 50) if args.source_benchmark else None
@@ -556,7 +567,7 @@ def main():
             (out / "editor-created.8tml").write_bytes(saved)
             mark("shipping-editor-create-body-save-basename-exact-source")
             put(folder + "/SEE64YOU.REC", saved)
-            launch("SEE64YOU.PRG", "Recover snapshot? Y/N")
+            launch("SEE64YOU.PRG", "Recovery: Y open")
             keys(b"Y")
             wait("Recovered snapshot", "editor-recovered")
             keys(b"\x11" * 4 + native("Updated "))
@@ -575,7 +586,7 @@ def main():
                     (RECOVERY_NAMES[2], TEXT, "M8UIMD.md", "TEXT"),
                     (RECOVERY_NAMES[2], b"", "M8UIZERO", "TEXT")):
                 put(folder + "/" + snapshot, source)
-                launch("SEE64YOU.PRG", "Recover snapshot? Y/N")
+                launch("SEE64YOU.PRG", "Recovery: Y open")
                 keys(b"Y")
                 recovered = wait("Recovered snapshot", basename + "-recovered")
                 assert kind in recovered.splitlines()[0], recovered
@@ -656,6 +667,40 @@ def main():
                                          state=state, save=save)
                 before_picker = inventory(folder)
                 launch("S64PUB.PRG", "[0] EXIT TO BASIC")
+                if args.publisher_mouse:
+                    def mouse_event(event):
+                        req = urllib.request.Request("http://" + args.host + "/v1/machine:input",
+                            data=json.dumps({"events": [event]}).encode("ascii"),
+                            headers={"Content-Type": "application/json"})
+                        with urllib.request.urlopen(req, timeout=12) as response:
+                            assert not json.load(response)["errors"]
+                        deadline = time.monotonic() + 6
+                        while json.loads(api("machine:input"))["mouse"]["pending"]:
+                            if time.monotonic() > deadline:
+                                raise RuntimeError("Mouse events still pending")
+                            time.sleep(.05)
+                        time.sleep(.15)
+
+                    def mouse_path(steps):
+                        mouse_event({"kind": "mouse", "path": steps, "interval_ms": 35})
+
+                    def tap_left():
+                        mouse_event({"kind": "mouse", "inputs": ["left"], "transition": "tap"})
+
+                    try:
+                        # Align to the top-left edge, then click within the
+                        # labelled buttons. Small deltas avoid POT wraparound.
+                        mouse_path([[-8, -8]] * 42)
+                        mouse_path([[4, 4]] * 23)
+                        tap_left()
+                        wait("[7] TYPE NAME", "publisher-mouse-open-picker", timeout=20)
+                        mouse_path([[-4, 4]] * 16)
+                        tap_left()
+                        wait("[0] EXIT TO BASIC", "publisher-mouse-back", timeout=20)
+                    finally:
+                        mouse_event({"kind": "release_all"})
+                    assert not json.loads(api("machine:input"))["mouse"]["attached"]
+                    mark("shipping-publisher-REST-mouse-open-and-back")
                 keys(b"1")
                 page = wait("[7] TYPE NAME", "publisher-docs-picker")
                 for number in range(4):

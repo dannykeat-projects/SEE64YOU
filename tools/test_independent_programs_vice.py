@@ -107,11 +107,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rom-dir", type=Path, required=True,
                         help="Compatible locally provided C64 ROM directory")
+    parser.add_argument("--package-dir", type=Path,
+                        help="Exact SEE64YOU package directory to exercise")
     args = parser.parse_args()
-    run("SEE64YOU.PRG", "R RECHECK    X EXIT", ord("X"), 6544, args.rom_dir)
+    run("SEE64YOU.PRG", "R RECHECK    X EXIT", ord("X"), 6544, args.rom_dir, package_dir=args.package_dir)
     run("S64PUB.PRG", "[0] EXIT TO BASIC", ord("0"), 6545, args.rom_dir,
         ((ord("3"), "Choose local source first"),
          (ord("1"), "C64U DOS unavailable"),
-         (ord("4"), "C64U network target unavailable")))
+         (ord("4"), "C64U network target unavailable")), package_dir=args.package_dir)
     run("S64CFG.PRG", "SEE64YOU PUBLISHING SETTINGS", ord("0"), 6546, args.rom_dir,
-        ((ord("5"), "SAVE FAILED - DOS UNAVAILABLE"),))
+        ((ord("5"), "SAVE FAILED - DOS UNAVAILABLE"),), package_dir=args.package_dir)

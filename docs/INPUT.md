@@ -25,6 +25,8 @@ The native KERNAL returns a graphics character for Commodore+M and shifted funct
 
 Joystick port 2 directions can move/navigate and Fire can open/select menus. A 1351-compatible mouse via the C64U may select menu items, position the cursor and drag-select text. Wheel support is not assumed. These optional input paths must not replace keyboard operation.
 
+Publisher accepts the same numbered commands by keyboard or by left-clicking a highlighted control with a 1351-compatible mouse. Selecting a file sets the source or target. Upload requires a separate confirmation. [Publisher controls](PUBLISHER.md)
+
 ## Source bytes and implementation
 
 The current file boundary accepts checked ASCII with LF line endings; unsupported bytes are rejected instead of silently substituted. The Editor uses native PETSCII internally. Preserve that conversion in the source/storage layer rather than embedding it in input or screen code.

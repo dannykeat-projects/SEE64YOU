@@ -80,13 +80,6 @@ cc -std=c99 -Wall -Wextra -Werror -Iclient/src \
     client/src/platform/dos.c client/src/charset.c -o "$TMP_BIN"
 "$TMP_BIN"
 
-echo "== Host numbered local file picker tests =="
-cc -std=c99 -Wall -Wextra -Werror -DS64_INDEPENDENT_PUBLISHER=1 -Iclient/tests/local_picker_stubs -Iclient/src \
-    client/tests/local_picker_test.c client/src/publisher/local_picker.c client/src/publisher/standard_publish_names.c \
-    client/src/platform/dos_dir.c client/src/platform/dos.c \
-    client/src/charset.c -o "$TMP_BIN"
-"$TMP_BIN"
-
 echo "== Host public browser protocol/HTTP tests =="
 cc -std=c89 -Wall -Wextra -Werror -Iclient/src \
     client/tests/browser_protocol_test.c client/src/browser/protocol.c -o "$TMP_BIN"
@@ -241,6 +234,8 @@ cc -std=c99 -Wall -Wextra -Werror -Iclient/src \
     client/tests/dos_path_test.c client/src/platform/dos_path.c client/src/charset.c -o "$TMP_BIN"
 "$TMP_BIN"
 python3 tools/tests/standard_publish_fixture_test.py
+
+python3 tools/tests/editor_publisher_regressions.py --cc cc --sanitizers
 
 echo "== Host C64U platform requirement tests =="
 cc -std=c99 -Wall -Wextra -Iclient/src \

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib.parse import urljoin
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,14 @@ def capture(*command):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def release_guide(commit):
+    # The archive's root README has no adjacent repository documentation.
+    base_url = f"https://github.com/dannykeat-projects/SEE64YOU/blob/{commit}/docs/".encode("ascii")
+    guide = (ROOT / "docs/INSTALL.md").read_bytes()
+    return re.sub(rb"\]\(((?!/)[A-Za-z0-9_./-]+\.md(?:#[A-Za-z0-9_-]+)?)\)",
+                  lambda link: b"](" + urljoin(base_url, link[1]) + b")", guide)
 
 
 def committed_source():
@@ -122,7 +131,7 @@ def main():
     if not output.is_relative_to(ROOT / "client/build"):
         raise ValueError("Release output must be a new directory under client/build")
     commit = committed_source()
-    guide = (ROOT / "docs/INSTALL.md").read_bytes()
+    guide = release_guide(commit)
     hardware_data = args.hardware_receipt.read_bytes()
     validation_data = args.validation_receipt.read_bytes()
     receipt = json.loads(hardware_data)

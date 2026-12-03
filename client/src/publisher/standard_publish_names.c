@@ -34,24 +34,23 @@ int s64_publish_id_valid(const char* id)
 
 int s64_publish_name_valid(const char* name)
 {
-    uint8_t count = 0u, segment = 0u, dots = 0u;
+    uint8_t count = 0u, segment_start = 1u;
     char ch;
     if (!name) return 0;
     while ((ch = *name++) != 0) {
         if (++count > 64u) return 0;
-        if (ch == '/') {
-            if (!segment || (dots == segment && dots <= 2u)) return 0;
-            segment = dots = 0u;
-        } else {
-            if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
-                || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_'
-                || ch == '.')) return 0;
-            ++segment;
-            if (ch == '.' && dots < 3u) ++dots;
-            else if (ch != '.') dots = 3u;
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+            || (ch >= '0' && ch <= '9')) {
+            segment_start = 0u;
+        } else if (segment_start) {
+            return 0;
+        } else if (ch == '/') {
+            segment_start = 1u;
+        } else if (ch != '-' && ch != '_' && ch != '.') {
+            return 0;
         }
     }
-    return segment != 0u && !(dots == segment && dots <= 2u);
+    return !segment_start;
 }
 
 int s64_publish_challenge_valid(const char* challenge)

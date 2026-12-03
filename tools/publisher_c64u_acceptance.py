@@ -14,7 +14,18 @@ import urllib.parse
 import urllib.request
 
 
-FIXTURE_NAMES = {"P8STYLE.8ss", "P8STYLE2.8ss", "P8NOTES.txt", "P8NOTES2.txt", "P8LIMIT.txt"}
+FIXTURE_NAMES = {"P8PAGE.8tml", "P8PAGE2.8tml", "P8STYLE.8ss", "P8STYLE2.8ss", "P8NOTES.txt", "P8NOTES2.txt", "P8LIMIT.txt"}
+
+
+def publication_url(text, name, expects_warning):
+    rows = [row.strip() for row in text.splitlines()]
+    assert rows and rows[0] == "PUBLISHED" and "PRESS KEY" in rows, "Expected the publication result screen"
+    details = "\n".join(rows[1:rows.index("PRESS KEY")])
+    url_lines, warning, _ = details.partition("\nWARNING:")
+    assert bool(warning) == expects_warning, "Unexpected publication warning state"
+    url = "".join(url_lines.splitlines()).lower()
+    assert re.fullmatch(r"https?://[^\s]+/" + re.escape(name), url), "Unexpected public source URL"
+    return url
 
 
 def run(*, folder, docs_dir, fetch, put, keys, native, wait, launch,
@@ -76,7 +87,7 @@ def run(*, folder, docs_dir, fetch, put, keys, native, wait, launch,
 
     def target(name, label):
         keys(b"2")
-        wait("BROWSE REMOTE", label + "-remote-list", timeout=180)
+        wait("Select sets target; does not upload.", label + "-remote-list", timeout=180)
         keys(b"7")
         wait("REMOTE NAME:", label + "-remote-prompt")
         keys(native(name) + b"\r")
@@ -95,16 +106,15 @@ def run(*, folder, docs_dir, fetch, put, keys, native, wait, launch,
         with urllib.request.urlopen(url, timeout=40) as response:
             assert response.read() == expected, "Published raw source differs"
 
-    def upload(name, body, label):
+    def upload(name, expected, expects_warning, label):
         keys(b"1")
         text = wait("PRESS KEY", label + "-published", timeout=240)
-        assert "PUBLISHED" in text
-        url = "".join(line.strip() for line in text.split("PUBLISHED", 1)[1].split("PRESS KEY", 1)[0].splitlines()).lower()
-        assert re.fullmatch(r"https?://[^\s]+/" + re.escape(name), url), "Unexpected public source URL"
-        readback(url, body)
+        url = publication_url(text, name, expects_warning)
+        readback(url, expected)
         assert name in listing(), "Uploaded source missing from authenticated list"
         keys(b" ")
-        wait("Published; URL shown", label + "-published-status")
+        status = "Published with server warning" if expects_warning else "Published; URL shown"
+        wait(status, label + "-published-status")
         return url
 
     save()
@@ -114,16 +124,27 @@ def run(*, folder, docs_dir, fetch, put, keys, native, wait, launch,
         assert status.get("status") == "ok" and status.get("api") == "1"
         receipt["server_max_size"] = int(status["max-size"])
         save()
-        fixtures = (("8ss", "P8STYLE.8ss", "P8STYLE2.8ss", b"# C64U stylesheet\ntext: lightgrey\nbg: black\n"),
+        fixtures = (("8tml", "P8PAGE.8tml", "P8PAGE2.8tml",
+                     b"---\n8tml: 1\ntitle: C64 Publisher test\n---\n" + b"Publisher body line.\n" * 8),
+                    ("8ss", "P8STYLE.8ss", "P8STYLE2.8ss", b"# C64U stylesheet\ntext: lightgrey\nbg: black\n"),
                     ("txt", "P8NOTES.txt", "P8NOTES2.txt", b"Plain text from the C64U Publisher.\n"))
+        replacement_suffix = b"# Replacement source\n"
         for extension, initial_name, replacement_name, source in fixtures:
             put(docs_dir + "/" + initial_name, source)
-            put(docs_dir + "/" + replacement_name, source + b"# Replacement source\n")
+            put(docs_dir + "/" + replacement_name, source + replacement_suffix)
+            assert fetch(docs_dir + "/" + initial_name) == source, "Local fixture readback differs"
+            assert fetch(docs_dir + "/" + replacement_name) == source + replacement_suffix
         launch("S64PUB.PRG", "[0] EXIT TO BASIC")
         keys(b"4")
         wait("Endpoint ready", "publisher-network-status", timeout=180)
         mark("shipping-publisher-independent-server-status")
         for extension, initial_name, replacement_name, source in fixtures:
+            # T8wn inserts the plot stylesheet after the version line when
+            # the page names none. Keep every other byte in the comparison.
+            expects_warning = extension == "8tml"
+            expected = (source.replace(b"8tml: 1\n", b"8tml: 1\nstyle: plot.8ss\n", 1)
+                        if expects_warning else source)
+            readback_result = "readback_with_plot_style" if expects_warning else "readback_exact"
             name = prefix + "." + extension
             assert name not in baseline
             owned.append(name)
@@ -139,25 +160,27 @@ def run(*, folder, docs_dir, fetch, put, keys, native, wait, launch,
             test["cancel_create_absent"] = True
             save()
             confirm(name, initial_name, False, extension + "-create")
-            url = upload(name, source, extension + "-create")
-            test["create_readback_exact"] = True
+            url = upload(name, expected, expects_warning, extension + "-create")
+            test["create_" + readback_result] = True
             test["url"] = url
             save()
-            replacement = source + b"# Replacement source\n"
+            replacement = source + replacement_suffix
             open_source(replacement_name, extension + "-replace")
             target(name, extension + "-replace")
             confirm(name, replacement_name, True, extension + "-replace-cancel")
             keys(b"0")
             wait("Publish cancelled", extension + "-replace-cancelled")
-            readback(url, source)
+            readback(url, expected)
             test["cancel_replace_preserved"] = True
             save()
             confirm(name, replacement_name, True, extension + "-replace")
-            upload(name, replacement, extension + "-replace")
-            test["replace_readback_exact"] = True
+            expected_replacement = expected + replacement_suffix
+            upload(name, expected_replacement, expects_warning, extension + "-replace")
+            test["replace_" + readback_result] = True
             test["replacement_sha256"] = hashlib.sha256(replacement).hexdigest()
             save()
-            mark("shipping-publisher-" + extension + "-list-create-replace-cancel-exact-independent-readback")
+            gate = "plot-style" if expects_warning else "exact"
+            mark("shipping-publisher-" + extension + "-list-create-replace-cancel-" + gate + "-independent-readback")
         maximum = receipt["server_max_size"]
         if 0 < maximum < 61440:
             name = prefix + "-limit.txt"

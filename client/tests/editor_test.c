@@ -247,6 +247,14 @@ int main(void)
     require(editor.view_column == 0u, "re-enabling wrap clears horizontal offset");
 
     s64_editor_init(&editor);
+    insert_text(&editor, "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\nq\nr\ns\nt\nu\nv\nw\nx");
+    require(s64_editor_go_to_line(&editor, 1u), "return to first line");
+    s64_editor_toggle_word_wrap(&editor);
+    require(s64_editor_go_to_line(&editor, 24u), "jump beyond the no-wrap viewport");
+    require(editor.line == 24u && editor.view_cursor_row == 0u,
+        "cursor row follows no-wrap viewport when it scrolls");
+
+    s64_editor_init(&editor);
     insert_text(&editor, "123456789012345678901234567890123456789012345");
     s64_editor_up(&editor);
     require(s64_buffer_cursor(&editor.buffer) == 5u, "wrapped up moves one visual row");
@@ -289,6 +297,11 @@ int main(void)
     require(s64_buffer_cursor(&editor.buffer) == 80u, "page up moves through wrapped rows");
     require(editor.line == 1u && editor.column == 81u, "page up preserves logical position");
     require(editor.view_start <= 80u, "page up reveals previous wrapped page");
+    s64_editor_end(&editor);
+    s64_editor_toggle_word_wrap(&editor);
+    require(editor.view_start == 0u && editor.view_cursor_row == 0u
+        && editor.view_cursor_column == 39u,
+        "switching to no-wrap reveals the cursor from a middle-of-line viewport");
 
     s64_editor_init(&editor);
     insert_text(&editor, "one\ntwo\nthree");
@@ -565,6 +578,8 @@ int main(void)
     require_text(&editor, "abc\nef", "word suffix preserved");
     require(s64_editor_delete_previous_word(&editor), "delete across line boundary");
     require_text(&editor, "ef", "previous line word and newline removed");
+    require(editor.line == 1u && editor.column == 1u,
+        "word deletion across a newline keeps the logical cursor synchronized");
 
     puts("editor tests passed");
     return 0;

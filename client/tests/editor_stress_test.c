@@ -71,6 +71,16 @@ static void boundary(void) {
         if(n==61440) {
             action="full capacity refusal"; check(!s64_editor_insert(&e,'!'),"insert refused");
             check(!s64_editor_paste(&e,&c),"paste refused"); equal(&e,model,n);
+            action="full capacity overwrite";
+            check(s64_buffer_move_cursor(&e.buffer, n / 2u), "position overwrite cursor");
+            s64_editor_recalculate_position(&e);
+            s64_editor_toggle_insert(&e);
+            check(s64_editor_insert(&e, '!'), "overwrite works without free space");
+            check(s64_buffer_length(&e.buffer) == n
+                && s64_buffer_char_at(&e.buffer, n / 2u) == '!', "overwrite keeps full document size");
+            check(s64_editor_undo(&e), "full overwrite is undoable");
+            equal(&e, model, n);
+            s64_editor_toggle_insert(&e);
             select_at(&e,0,1); check(!s64_editor_paste(&e,&c),"oversized selection paste refused"); equal(&e,model,n);
             s64_editor_select_all(&e); check(s64_editor_paste(&e,&c),"full selection replacement"); equal(&e,model,n);
         }

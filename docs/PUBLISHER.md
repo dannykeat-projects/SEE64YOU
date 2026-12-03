@@ -13,7 +13,7 @@ Save and exit Editor before independently launching `S64PUB.PRG`. Key setup is i
 | R | Reload Settings |
 | 0 / RUN/STOP | Exit to BASIC |
 
-The 40x25 interface uses numbered keyboard actions; legacy letter shortcuts remain available. Mouse input and local folder traversal are not implemented. Digits in filename prompts enter text.
+Use the numbered keys or point at a highlighted button with a 1351-compatible mouse and click the left button. File rows, page controls and the final Confirm and Cancel buttons use the same actions as the keyboard. Release the button before clicking on the next screen. Type filenames with the keyboard. Local browsing stays in `SEE64YOU/docs/`.
 
 ## Select source and target
 
@@ -21,7 +21,7 @@ Both selectors show six rows per page: **1-6** select, **7** types a name, **8/9
 
 Publisher lists `.8tml`, `.8ss` and `.txt` source in `SEE64YOU/docs/`, case-insensitively. Type the complete filename for 8SS or text; an extensionless name retains the `.8tml` convenience. 8SS and text load as literal source without an 8TML header. Other safe Editor suffixes, such as `.md` and `.ini`, remain local; use Save As `.txt` to publish their literal text. Server acceptance of remote types is endpoint-specific.
 
-Publisher never creates the document folder. Follow [upgrade instructions](INSTALL.md) before moving sources from alpha.6's root layout. Settings/program/recovery files are filtered out. Scan limits do not yet bound directory transport/drain time or allow cancellation during enumeration.
+Publisher never creates the document folder. Follow [upgrade instructions](INSTALL.md) before moving sources from alpha.6's root layout. Settings/program/recovery files are filtered out. Press RUN/STOP during enumeration to cancel. A page change starts a fresh scan. Other keys leave the displayed page in place.
 
 Remote selection uses the authenticated standard list and changes only the target. Manual entry remains available if listing fails. Paging repeats a bounded list request and can reflect concurrent server changes.
 
@@ -29,10 +29,6 @@ Remote selection uses the authenticated standard list and changes only the targe
 
 Press **3** to check limits and existing names. Review local source, endpoint and remote target, then **1** confirms create/replacement or **0** cancels. API 1 cannot prevent competing writes between checking existence and replacement. HTTP uploads are public and unencrypted.
 
-Wait for the returned URL, errors and warnings. Inspect remote content before retrying an uncertain upload; writes are never automatically retried. Publisher has no page/post categories, draft visibility, deletion or remote editing.
+A confirmed upload displays `PUBLISHED` and the URL returned by the server. A return to the home screen with an error is not confirmation. The home screen displays up to 80 characters of status across its bottom three rows. On a server, network or protocol failure, read the operation and any HTTP status, server error code and explanation. Press a key to return. Use **2 Browse remote** to check the target name after a failure. The local source stays on disk. Inspect remote content before retrying an uncertain upload; writes are never automatically retried. Publisher has no page/post categories, draft visibility, deletion or remote editing.
 
-## Validation limits
-
-Host fixtures, SD/USB fit/manifests and VICE check software paths. Matching-package SD C64U checks against T8wn pass status, authenticated list, 8SS/text create and replacement, create/replace cancellation, exact public-source readback and rejection above the advertised 16,384-byte limit. Disposable remote fixtures are removed; user files, configuration and machine state are preserved with the candidate installed. Host tests found `.md` refused with HTTP 415 `bad-type`. Native key/network failure injection, external-reader stylesheet application, physical keys, cold power/interruption and USB-only operation remain tracked in [todo](../todo.md).
-
-Download-to-edit is deferred: API 1 supplies neither source GET nor guaranteed raw-source URLs. Future download requires independent source-access verification, supported transport and collision-safe new-file storage. See [Product scope](PRODUCT.md).
+A server may add its own stylesheet line to the served 8TML header. Inspect any returned warning when comparing local and public source. Use an external reader to follow links and check stylesheet rendering. [Protocol](PROTOCOL.md) · [Acceptance queue](../todo.md)

@@ -10,6 +10,7 @@
 #include "platform/package_paths.h"
 #include "publisher/settings_store.h"
 #include "publisher/standard_transport.h"
+#include "publisher/standard_display.h"
 #include "publisher/local_picker.h"
 #include "publisher/standard_publish_names.h"
 
@@ -21,8 +22,10 @@ static S64UciCapabilities capabilities;
 static S64SettingsExchange settings;
 static S64StandardClient client;
 static S64StandardReply reply;
-/* Main screen shows at most 39 characters of status, plus the NUL. */
-static char remote_name[65], prompt[65], status[40];
+/* Server replies store up to 80 characters: publisher/standard_display.c
+ * keeps that text and draws it across three 39-column rows, so every stored
+ * character reaches the 40x25 grid and stale text is cleared each time. */
+static char remote_name[65], prompt[65];
 static uint8_t loaded, network_available, path_captured;
 static char original_path[440];
 /* Browsed server rows are no longer used when the exit-only DOS readback
@@ -33,47 +36,27 @@ static union {
 } scratch;
 static unsigned char old_background, old_border, old_text;
 
-static void message(const char* text)
-{
-    strncpy(status, text, sizeof(status) - 1u);
-    status[sizeof(status) - 1u] = 0;
-}
-
-static void put_text(uint8_t row, const char* text, uint8_t maximum)
-{
-    gotoxy(0u, row);
-    while (*text && maximum--) cputc(*text++);
-}
-
-/* Every action fits on one 40-column row; digits work without a mouse. */
-static void draw_action(uint8_t row, const char* text)
-{
-    gotoxy(2u, row);
-    revers(1u);
-    cputs(text);
-    revers(0u);
-}
-
 static void render(void)
 {
-    clrscr();
-    put_text(0u, "SEE64YOU SOURCE PUBLISHER", 39u);
-    put_text(1u, "---------------------------------------", 39u);
-    put_text(2u, "LOCAL SOURCE", 39u);
-    put_text(3u, loaded ? local.filename : "(8tml / 8ss / txt)", 39u);
-    put_text(5u, "REMOTE TARGET", 39u);
-    put_text(6u, remote_name[0] ? remote_name : "(choose name)", 39u);
-    put_text(8u, "SERVER", 39u);
-    put_text(9u, s64_settings_publish_id(&settings)[0] ? settings.base_url : "Import key in S64CFG.PRG", 39u);
+    s64_publish_screen();
+    s64_publish_put(0u, "SEE64YOU SOURCE PUBLISHER", 39u);
+    s64_publish_put(1u, "---------------------------------------", 39u);
+    s64_publish_put(2u, "LOCAL SOURCE", 39u);
+    s64_publish_put(3u, loaded ? local.filename : "(8tml / 8ss / txt)", 39u);
+    s64_publish_put(5u, "REMOTE TARGET", 39u);
+    s64_publish_put(6u, remote_name[0] ? remote_name : "(choose name)", 39u);
+    s64_publish_put(8u, "SERVER", 39u);
+    s64_publish_put(9u, s64_settings_publish_id(&settings)[0] ? settings.base_url : "Import key in S64CFG.PRG", 39u);
 
-    draw_action(11u, "[1] BROWSE LOCAL FILES");
-    draw_action(13u, "[2] BROWSE REMOTE");
-    draw_action(15u, "[3] PUBLISH / REPLACE");
-    draw_action(17u, "[4] TEST CONNECTION");
-    draw_action(19u, "[0] EXIT TO BASIC");
+    s64_publish_button(2u, 11u, '1', "[1] BROWSE LOCAL FILES");
+    s64_publish_button(2u, 13u, '2', "[2] BROWSE REMOTE");
+    s64_publish_button(2u, 15u, '3', "[3] PUBLISH / REPLACE");
+    s64_publish_button(2u, 17u, '4', "[4] TEST CONNECTION");
+    s64_publish_button(2u, 19u, '0', "[0] EXIT TO BASIC");
+    s64_publish_button(23u, 19u, 'r', "[R] RELOAD KEY");
 
-    put_text(21u, "HTTP source is not encrypted.", 39u);
-    put_text(23u, status, 39u);
+    s64_publish_put(21u, "HTTP source is not encrypted.", 39u);
+    s64_publish_draw(22u);
 }
 
 /* conio writes screen memory synchronously: show feedback before a blocking
@@ -85,22 +68,32 @@ static void working(const char* operation)
     cputs("\r\nPLEASE WAIT...");
 }
 
+static void input_cell(uint8_t position, char byte)
+{
+    if (position < 39u) cputcxy(position, 2u, byte);
+    else cputcxy(position - 39u, 3u, byte);
+}
+
 static uint8_t input(const char* label, char* output, uint8_t capacity)
 {
     uint8_t length = 0u;
     unsigned char key;
-    clrscr(); cputs(label); cputs("\r\nSTOP CANCEL\r\n");
-    cursor(1);
+    s64_publish_screen(); cputs(label);
+    s64_publish_button(0u, 6u, CH_ENTER, "[RETURN] ACCEPT");
+    s64_publish_button(17u, 6u, CH_STOP, "[STOP] CANCEL");
     for (;;) {
-        key = cgetc();
-        if (key == CH_STOP) { cursor(0); return 0u; }
+        /* Keep a visible caret while polling both keyboard and mouse. */
+        revers(1u); input_cell(length, ' '); revers(0u);
+        key = s64_publish_key();
+        if (key == CH_STOP) return 0u;
         if (key == CH_ENTER) {
-            output[length] = 0; cursor(0); return length != 0u;
+            output[length] = 0; return length != 0u;
         }
         if (key == CH_DEL) {
-            if (length) { --length; cputc(CH_DEL); }
+            if (length) input_cell(length--, ' ');
         } else if (key >= 32u && key != 127u && length + 1u < capacity) {
-            output[length++] = (char)key; cputc(key);
+            input_cell(length, (char)key);
+            output[length++] = (char)key;
         }
     }
 }
@@ -108,12 +101,12 @@ static uint8_t input(const char* label, char* output, uint8_t capacity)
 static void load_settings(void)
 {
     memset(&settings, 0, sizeof(settings));
-    if (!capabilities.dos_target) { message("Settings storage unavailable"); return; }
+    if (!capabilities.dos_target) { s64_publish_message("Settings storage unavailable"); return; }
     if (s64_settings_publish_store_load(&dos, &settings) != S64_SETTINGS_STORE_OK
         || !s64_settings_publish_id(&settings)[0]) {
         memset(&settings, 0, sizeof(settings));
-        message("Import standard key in S64CFG.PRG");
-    } else message("Standard destination loaded");
+        s64_publish_message("Import standard key in S64CFG.PRG");
+    } else s64_publish_message("Standard destination loaded");
     client.url = settings.base_url;
     client.id = s64_settings_publish_id(&settings);
     client.key = settings.direct_key;
@@ -122,22 +115,33 @@ static void load_settings(void)
 
 static uint8_t ready(void)
 {
-    if (!network_available) { message("C64U network target unavailable"); return 0u; }
+    if (!network_available) { s64_publish_message("C64U network target unavailable"); return 0u; }
     if (!s64_settings_publish_id(&settings)[0]) {
-        message("Import standard key in S64CFG.PRG"); return 0u;
+        s64_publish_message("Import standard key in S64CFG.PRG"); return 0u;
     }
     return 1u;
 }
 
 static void show_result(S64StandardResult result)
 {
-    if (result == S64_STANDARD_OK) message("Endpoint ready");
-    else if (result == S64_STANDARD_UNCERTAIN) message("Outcome unknown. Inspect remote first.");
-    else if (result == S64_STANDARD_TLS) message("HTTPS unavailable; no downgrade");
-    else if (result == S64_STANDARD_CONSENT) message("Allow HTTP explicitly in Settings");
-    else if (result == S64_STANDARD_TOO_LARGE) message("Source exceeds server limit");
-    else if (reply.message[0]) message(reply.message);
-    else message("Publishing failed; check endpoint/key");
+    if (result == S64_STANDARD_OK) s64_publish_message("Endpoint ready");
+    else if (result == S64_STANDARD_UNCERTAIN) s64_publish_message("Outcome unknown. Inspect remote first.");
+    else if (result == S64_STANDARD_TLS) s64_publish_message("HTTPS unavailable; no downgrade");
+    else if (result == S64_STANDARD_CONSENT) s64_publish_message("Allow HTTP explicitly in Settings");
+    else if (result == S64_STANDARD_TOO_LARGE) s64_publish_message("Source exceeds server limit");
+    else if (reply.message[0]) s64_publish_message(reply.message);
+    else s64_publish_message("Publishing failed; check endpoint/key");
+    if (result == S64_STANDARD_SERVER || result == S64_STANDARD_PROTOCOL
+        || result == S64_STANDARD_UNCERTAIN || result == S64_STANDARD_NETWORK) {
+        static const char* const stages[] = {"STATUS", "CHALLENGE", "LIST", "PUT"};
+        s64_publish_screen();
+        cputs(stages[reply.operation]);
+        if (reply.http_code[0]) { cputs(" HTTP "); cputs(reply.http_code); }
+        s64_publish_put(2u, reply.error_code, 39u);
+        s64_publish_draw(4u);
+        s64_publish_button(0u, 10u, '0', "[KEY] RETURN");
+        s64_publish_key();
+    }
 }
 
 static uint16_t remote_start, remote_seen;
@@ -156,7 +160,7 @@ static uint8_t browse_remote(void)
 {
     S64StandardResult result;
     unsigned char key;
-    uint8_t row, col;
+    uint8_t row;
     if (!ready()) return input("REMOTE NAME (OFFLINE):", prompt, sizeof(prompt));
     remote_start = 0u;
     for (;;) {
@@ -165,28 +169,24 @@ static uint8_t browse_remote(void)
         result = s64_standard_browse(&client, &reply, remote_file);
         if (result != S64_STANDARD_OK) {
             show_result(result);
-            clrscr(); cputs(status);
-            cputs("\r\n7 SET NAME  0 BACK");
+            s64_publish_screen();
+            s64_publish_draw(20u);
+            s64_publish_button(0u, 23u, '7', "[7] TYPE NAME");
+            s64_publish_button(15u, 23u, '0', "[0] BACK");
             for (;;) {
-                key = cgetc();
+                key = s64_publish_key();
                 if (key == '0' || key == CH_STOP) return 0u;
                 if (key == '7') return input("REMOTE NAME:", prompt, sizeof(prompt));
             }
         }
-        clrscr(); cputs("BROWSE REMOTE\r\n");
-        for (row = 0u; row < remote_count; ++row) {
-            gotoxy(0u, 3u + row * 2u); cputc('1' + row); cputs(" ");
-            for (col = 0u; scratch.remote_rows[row][col]; ++col) {
-                if (col == 37u) gotoxy(2u, 4u + row * 2u);
-                cputc(scratch.remote_rows[row][col]);
-            }
-        }
-        if (!remote_count) put_text(3u, "(no remote files)", 39u);
-        put_text(17u, "7 SET NAME  8 PREVIOUS  9 NEXT", 39u);
-        put_text(19u, "0 BACK / STOP", 39u);
-        put_text(21u, "Select sets target; does not upload.", 39u);
+        s64_publish_screen(); cputs("BROWSE REMOTE\r\n");
+        for (row = 0u; row < remote_count; ++row)
+            s64_publish_file_button(3u + row * 2u, '1' + row, scratch.remote_rows[row]);
+        if (!remote_count) s64_publish_put(3u, "(no remote files)", 39u);
+        s64_publish_page_buttons(remote_start != 0u, remote_more);
+        s64_publish_put(21u, "Select sets target; does not upload.", 39u);
         for (;;) {
-            key = cgetc();
+            key = s64_publish_key();
             if (key == '0' || key == CH_STOP) return 0u;
             if (key == '7') return input("REMOTE NAME:", prompt, sizeof(prompt));
             if (key >= '1' && key < '1' + remote_count) {
@@ -207,33 +207,36 @@ static void publish(void)
 {
     S64StandardResult result;
     unsigned char key;
-    if (!loaded) { message("Choose local source first"); return; }
-    if (!remote_name[0]) { message("Choose remote name first"); return; }
+    if (!loaded) { s64_publish_message("Choose local source first"); return; }
+    if (!remote_name[0]) { s64_publish_message("Choose remote name first"); return; }
     if (!ready()) return;
     working("CHECKING SERVER");
     result = s64_standard_status(&client, &reply);
     if (result != S64_STANDARD_OK) { show_result(result); return; }
     if ((uint32_t)s64_buffer_length(&body) > reply.max_size) {
-        message("Source exceeds server limit"); return;
+        s64_publish_message("Source exceeds server limit"); return;
     }
     working("CHECKING REMOTE FILE");
     result = s64_standard_list(&client, remote_name, &reply);
     if (result != S64_STANDARD_OK) { show_result(result); return; }
     /* Confirm both identities; local source may differ from remote target. */
-    clrscr(); cputs("LOCAL SOURCE:\r\n"); cputs(local.filename);
+    s64_publish_screen(); cputs("LOCAL SOURCE:\r\n"); cputs(local.filename);
     cputs("\r\nSERVER:\r\n"); cputs(settings.base_url);
     cputs("\r\nREMOTE TARGET:\r\n"); cputs(remote_name);
     cputs(reply.exists ? "\r\nREPLACE EXISTING FILE?\r\n" : "\r\nPUBLISH PUBLIC FILE?\r\n");
-    cputs("List cannot prevent concurrent changes.\r\nUploaded source is public.\r\n[1] CONFIRM  [0] CANCEL");
-    key = cgetc();
-    if (key != '1' && key != 'y' && key != 'Y') { message("Publish cancelled"); return; }
+    cputs("List cannot prevent concurrent changes.\r\nUploaded source is public.");
+    s64_publish_button(0u, 20u, '1', "[1] CONFIRM");
+    s64_publish_button(13u, 20u, '0', "[0] CANCEL");
+    key = s64_publish_key();
+    if (key != '1' && key != 'y' && key != 'Y') { s64_publish_message("Publish cancelled"); return; }
     working("UPLOADING FILE");
     result = s64_standard_put(&client, remote_name, s64_buffer_length(&body), write_source, &document, &reply);
     if (result != S64_STANDARD_OK) { show_result(result); return; }
-    clrscr(); cputs("PUBLISHED\r\n"); cputs(reply.url);
+    s64_publish_screen(); cputs("PUBLISHED\r\n"); cputs(reply.url);
     if (reply.warning) { cputs("\r\nWARNING: "); cputs(reply.message); }
-    cputs("\r\nPRESS KEY"); cgetc();
-    message(reply.warning ? "Published with server warning" : "Published; URL shown");
+    s64_publish_button(0u, 20u, '0', "PRESS KEY");
+    s64_publish_key();
+    s64_publish_message(reply.warning ? "Published with server warning" : "Published; URL shown");
 }
 
 int main(void)
@@ -259,24 +262,25 @@ int main(void)
             if (!path_captured) capabilities.dos_target = 0u;
         }
         load_settings();
+        s64_publish_mouse_start();
         for (;;) {
-            render(); key = cgetc();
+            render(); key = s64_publish_key();
             if (key == CH_STOP || key == '0') {
                 if (path_captured) working("RESTORING DOS PATH");
                 if (path_captured && (s64_dos_change_dir(&dos, original_path) != S64_DOS_OK
                     || s64_dos_get_path(&dos, scratch.verify_path, sizeof(scratch.verify_path)) != S64_DOS_OK
                     || strcmp(original_path, scratch.verify_path))) {
-                    message("DOS restore failed; STOP retries exit");
+                    s64_publish_message("DOS restore failed; STOP retries exit");
                     continue;
                 }
                 break;
             }
             if (key == 'r' || key == 'R') { working("LOADING SETTINGS"); load_settings(); }
             else if (key == '1' || key == 'l' || key == 'L') {
-                if (!capabilities.dos_target) { message("C64U DOS unavailable"); continue; }
+                if (!capabilities.dos_target) { s64_publish_message("C64U DOS unavailable"); continue; }
                 working("READING LOCAL FILES");
                 if (s64_dos_change_dir(&dos, S64_PACKAGE_DOCUMENTS_DIRECTORY) != S64_DOS_OK) {
-                    message("docs/ missing; save in Editor first"); continue;
+                    s64_publish_message("docs/ missing; save in Editor first"); continue;
                 }
                 selection = s64_local_pick(&dos, prompt, sizeof(prompt));
                 if (!selection) continue;
@@ -296,10 +300,10 @@ int main(void)
                             if (remote_name[key] >= 'A' && remote_name[key] <= 'Z')
                                 remote_name[key] += 'a' - 'A';
                     }
-                    message("Local source loaded");
+                    s64_publish_message("Local source loaded");
                 } else {
                     s64_buffer_init(&body); s64_document_init(&document, &body);
-                    message(s64_local_result_message(&local, result));
+                    s64_publish_message(s64_local_result_message(&local, result));
                 }
             } else if (key == '2' || key == 'n' || key == 'N') {
                 if (browse_remote()) {
@@ -309,13 +313,14 @@ int main(void)
                         for (key = 0u; remote_name[key]; ++key)
                             if (remote_name[key] >= 'A' && remote_name[key] <= 'Z')
                                 remote_name[key] += 'a' - 'A';
-                        message("Remote name selected");
-                    } else message("Invalid remote name");
+                        s64_publish_message("Remote name selected");
+                    } else s64_publish_message("Invalid remote name");
                 }
             } else if (key == '4' || key == 't' || key == 'T') {
                 if (ready()) { working("TESTING CONNECTION"); show_result(s64_standard_status(&client, &reply)); }
             } else if (key == '3' || key == 'p' || key == 'P') publish();
         }
+        s64_publish_mouse_stop();
     }
     memset(&settings, 0, sizeof(settings));
     bgcolor(old_background); bordercolor(old_border); textcolor(old_text);

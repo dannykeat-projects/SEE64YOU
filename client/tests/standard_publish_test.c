@@ -19,8 +19,12 @@ int main(void)
     assert(!s64_publish_id_valid(""));
     assert(s64_publish_name_valid("dir/INDEX.8tml"));
     assert(s64_publish_name_valid("a..b.8tml"));
+    assert(s64_publish_name_valid("1-dir/2_page.8tml"));
     assert(!s64_publish_name_valid("/index.8tml"));
     assert(!s64_publish_name_valid("dir//index.8tml"));
+    assert(!s64_publish_name_valid(".hidden.8tml"));
+    assert(!s64_publish_name_valid("-dir/index.8tml"));
+    assert(!s64_publish_name_valid("dir/_index.8tml"));
     assert(!s64_publish_name_valid("a/../b.8tml"));
     assert(!s64_publish_name_valid("a/./b"));
     assert(!s64_publish_name_valid("a/"));

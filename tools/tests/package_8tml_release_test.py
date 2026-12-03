@@ -18,14 +18,19 @@ SPEC.loader.exec_module(PACK)
 
 class PackageTest(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(prefix="s64-release-", dir=PACK.ROOT / "client/build")
+        self.directory = tempfile.TemporaryDirectory(prefix="s64-release-")
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         (self.root / "client/src").mkdir(parents=True)
         (self.root / "client/src/test.c").write_bytes(b"tested source")
         (self.root / "client/build").mkdir()
         (self.root / "docs").mkdir()
-        (self.root / "docs/INSTALL.md").write_bytes(b"alpha installation guide\n")
+        (self.root / "docs/INSTALL.md").write_bytes(
+            b"alpha installation guide\n"
+            b"[Publisher](PUBLISHER.md#choosing-a-file) and [work queue](../todo.md)\n"
+            b"[Releases](https://github.com/dannykeat-projects/SEE64YOU/releases) "
+            b"and [install](#install)\n"
+        )
         self.hashes = {name: PACK.digest(name.encode()) for name in PACK.FILES}
         self.validation = {"base_commit": "base", "source_sha256": {
             "client/src/test.c": PACK.digest(b"tested source")},
@@ -181,7 +186,17 @@ class PackageTest(unittest.TestCase):
                     build = json.loads(archive.read("BUILD.json"))
                     self.assertEqual(build["tested_base_commit"], "base")
                     self.assertEqual(build["release_commit"], "release")
-                    self.assertEqual(build["guide_sha256"], PACK.digest(archive.read("README.md")))
+                    guide = archive.read("README.md")
+                    pinned = b"https://github.com/dannykeat-projects/SEE64YOU/blob/release/"
+                    self.assertEqual(
+                        guide,
+                        b"alpha installation guide\n"
+                        b"[Publisher](" + pinned + b"docs/PUBLISHER.md#choosing-a-file) "
+                        b"and [work queue](" + pinned + b"todo.md)\n"
+                        b"[Releases](https://github.com/dannykeat-projects/SEE64YOU/releases) "
+                        b"and [install](#install)\n",
+                    )
+                    self.assertEqual(build["guide_sha256"], PACK.digest(guide))
                     self.assertTrue(build["remaining_gates"])
         self.assertEqual(outputs[0], outputs[1])
 
