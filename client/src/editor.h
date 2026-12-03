@@ -5,6 +5,10 @@
 #include "clipboard.h"
 #include "history.h"
 
+#define S64_EDIT_REDRAW_ROW 1u
+#define S64_EDIT_REDRAW_TAIL 2u
+#define S64_EDIT_REDRAW_CACHED_TAIL 3u
+
 typedef struct {
     S64Buffer buffer;
     S64History history;
@@ -23,6 +27,7 @@ typedef struct {
     unsigned char dirty;
     unsigned char insert_mode;
     unsigned char word_wrap;
+    unsigned char local_edit; /* A proven unchanged viewport prefix, or zero. */
 } S64Editor;
 
 void s64_editor_init(S64Editor* editor);

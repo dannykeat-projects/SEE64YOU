@@ -7,6 +7,12 @@
 #include "platform/reu_layout.h"
 #define S64_BUFFER_CAPACITY S64_REU_DOCUMENT_CAPACITY
 
+#ifdef S64_INDEPENDENT_EDITOR
+#define S64_REU_EDITOR_SCAN_CHUNK 128u
+#define S64_REU_EDITOR_SCAN_OVERLAP 31u
+extern unsigned char s64_editor_scan[S64_REU_EDITOR_SCAN_CHUNK + S64_REU_EDITOR_SCAN_OVERLAP];
+#endif
+
 typedef struct {
     unsigned int gap_start;
     unsigned int gap_end;

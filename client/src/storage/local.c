@@ -400,7 +400,9 @@ static S64LocalResult write_document_file(
         local->dos_result = document_result != S64_DOCUMENT_OK
             ? sink.result
             : close_result;
-        (void)s64_dos_delete_file(local->dos, temporary);
+        /* A lost close reply can leave a recoverable copy or an open handle. */
+        if (close_result == S64_DOS_OK)
+            (void)s64_dos_delete_file(local->dos, temporary);
         return document_result == S64_DOCUMENT_INVALID_METADATA
             ? S64_LOCAL_INVALID_DOCUMENT
             : S64_LOCAL_IO_ERROR;
