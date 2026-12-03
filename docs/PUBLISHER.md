@@ -13,7 +13,7 @@ Save and exit Editor before independently launching `S64PUB.PRG`. Key setup is i
 | R | Reload Settings |
 | 0 / RUN/STOP | Exit to BASIC |
 
-The 40x25 interface uses numbered keyboard actions; legacy letter shortcuts remain available. Mouse input and local folder traversal are not implemented. Digits in filename prompts enter text.
+Use the numbered keys or point at a highlighted button with a 1351-compatible mouse and click the left button. File rows, page controls and the final Confirm and Cancel buttons use the same actions as the keyboard. Release the button before clicking on the next screen. Type filenames with the keyboard. Local browsing stays in `SEE64YOU/docs/`.
 
 ## Select source and target
 
@@ -29,10 +29,6 @@ Remote selection uses the authenticated standard list and changes only the targe
 
 Press **3** to check limits and existing names. Review local source, endpoint and remote target, then **1** confirms create/replacement or **0** cancels. API 1 cannot prevent competing writes between checking existence and replacement. HTTP uploads are public and unencrypted.
 
-A confirmed upload displays `PUBLISHED` and the URL returned by the server. A return to the home screen with an error is not confirmation. On the experiment branch, the home screen displays up to 80 characters of status across its bottom three rows. On a server, network or protocol failure, read the operation and any HTTP status, server error code and explanation. Press a key to return. Use **2 Browse remote** to check the target name after a failure. The local source stays on disk. Inspect remote content before retrying an uncertain upload; writes are never automatically retried. Publisher has no page/post categories, draft visibility, deletion or remote editing.
+A confirmed upload displays `PUBLISHED` and the URL returned by the server. A return to the home screen with an error is not confirmation. The home screen displays up to 80 characters of status across its bottom three rows. On a server, network or protocol failure, read the operation and any HTTP status, server error code and explanation. Press a key to return. Use **2 Browse remote** to check the target name after a failure. The local source stays on disk. Inspect remote content before retrying an uncertain upload; writes are never automatically retried. Publisher has no page/post categories, draft visibility, deletion or remote editing.
 
-## Validation limits
-
-The client accepts `.8tml`, `.8ss` and `.txt` for upload, subject to server validation. Recent independent-server hardware coverage includes 8SS and TXT, and one ordinary 8TML document published through the installed release package on 25 Nov 2026; 8TML replace and cancel on the candidate package and the reported upload failure remain open. See [todo](../todo.md) for current acceptance evidence and remaining gates.
-
-Download-to-edit is deferred: API 1 supplies neither source GET nor guaranteed raw-source URLs. Future download requires independent source-access verification, supported transport and collision-safe new-file storage. See [Product scope](PRODUCT.md).
+A server may add its own stylesheet line to the served 8TML header. Inspect any returned warning when comparing local and public source. Use an external reader to follow links and check stylesheet rendering. [Protocol](PROTOCOL.md) · [Acceptance queue](../todo.md)

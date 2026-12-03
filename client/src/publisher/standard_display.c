@@ -1,12 +1,16 @@
 #include <conio.h>
-#include <mouse.h>
 #include <string.h>
 #include "publisher/standard_display.h"
+
+#ifdef S64_INDEPENDENT_PUBLISHER
+#include <mouse.h>
+#endif
 
 /* Whole server reply: 80 characters plus the terminator. Rows below split
  * that text into the 39 visible columns of the 40-column grid. */
 static char status[81];
 
+#ifdef S64_INDEPENDENT_PUBLISHER
 typedef struct {
     uint8_t row, left, right, key;
 } Button;
@@ -103,6 +107,7 @@ uint8_t s64_publish_key(void)
         mouse_down = down;
     }
 }
+#endif
 
 /* Rewriting the whole buffer keeps short messages clear of anything an older,
  * longer message left behind, so the screen never shows stale letters. */

@@ -19,3 +19,10 @@ Use the [release handover](docs/C64U-RELEASE-HANDOVER.md) for build, package and
 - [ ] Trace remaining launcher/legacy callers and verify machine restoration before retiring compatibility code.
 
 Prior host measurements and firmware-specific receipts are preserved in the [candidate ledger](https://github.com/dannykeat-projects/SEE64YOU/blob/51dde1c/todo.md).
+
+## Completed for alpha.10
+
+- [x] Corrected viewport jumps with wrap off, including after switching from a wrapped long line. Reused position information for backward clicks. In the 60,000-byte single-line host fixture, a one-row backward click fell from 793 to 22 REU reads.
+- [x] Made single-byte overwrite and typed selection replacement commit only after a successful store. Covered failure, retry and undo in host tests.
+- [x] Added Publisher mouse buttons for file and target selection, paging, filename prompts and explicit confirmation. Verified current T8wn draft filename rules and the supported publishing operations.
+- [x] Updated installation and user guides and fixed documentation links in the release downloads.

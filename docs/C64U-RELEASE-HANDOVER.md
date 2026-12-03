@@ -1,12 +1,12 @@
 # C64 Ultimate release handover
 
-Use a clean checkout of the candidate commit containing this guide on `codex/local-model-experiment`. Run hardware checks from a local machine that can reach the C64 Ultimate. Keep the original data, private receipts and publishing credentials on the local machine. Record each gate as passed, failed, blocked or unverified, with the reason and package hashes.
+Use a clean checkout of the candidate commit to be released. Run hardware checks from a local machine that can reach the C64 Ultimate. Keep the original data, private receipts and publishing credentials on the local machine. Record each gate as passed, failed, blocked or unverified, with the reason and package hashes.
 
 ## Build and capture the baseline
 
 1. Record `git rev-parse HEAD`, cc65 and VICE versions, firmware, PAL/NTSC, input devices and mouse settings, turbo settings, REU capacity and actual volume names.
 2. Run `sh tools/validate.sh --host-only`. Force separate `make -B -C client STORAGE_ROOT=/sd/ independent-package` and `make -B -C client STORAGE_ROOT=/USB1/ independent-package` builds. Copy each complete `client/build/independent-package/SEE64YOU/` tree to its own local directory before rebuilding. Record SHA-256 for all ten files of each build, manifest checks and reported memory margins. Use the real USB mount name if it differs.
-3. Run the packaged VICE smoke test against each retained tree, placing that tree at the normal build path for the test. See [development and acceptance](LOCAL_TESTING.md).
+3. Run `python3 tools/test_independent_programs_vice.py --rom-dir LOCAL_ROM_DIRECTORY --package-dir RETAINED_PACKAGE` for each retained tree. See [development and acceptance](LOCAL_TESTING.md).
 4. Start with idle BASIC. Back up the original app folder and confirm the fixture names are absent. Capture DOS contexts, drives, configuration, IRQ, turbo and colours. Verify the device reads back the exact candidate hashes before execution. Stop a USB run if any byte differs.
 
 ## Automated SD and publishing acceptance
@@ -16,10 +16,10 @@ Set `C64U_IP` to the device's LAN address locally. Use the complete SD package r
 ~~~sh
 python3 tools/test_8tml_c64u.py --host "$C64U_IP" \
   --package-dir "$SD_PACKAGE" --storage-root /sd/ \
-  --output client/build/candidate-sd --multiformat --source-benchmark
+  --output client/build/candidate-sd --multiformat --publisher-mouse
 ~~~
 
-Run Settings import separately with `--settings-only` and a fresh output path. For publishing, run the full harness with `--publisher-acceptance` and a fresh output path using the existing dedicated T8wn test profile and matching `8TML.KEY`. The fixture covers disposable 8TML, 8SS and TXT creates, replacement, cancellation, exact public readback and positive refusal above the server limit. If a write has an uncertain outcome, inspect remote state before another attempt. Record the failing operation, HTTP code, server error code and message, normalized source hash and outcome. Keep private identifiers, signatures and keys out of shared logs. Repeat the reported 8TML failure with a sanitized copy if available. Use the known-good prior package and the same fixture to distinguish a regression from an endpoint failure.
+Run the optional native storage timing separately with `--storage-only --source-benchmark` and a fresh output path. Run Settings import separately with `--settings-only` and a fresh output path. For publishing, run the full harness with `--publisher-acceptance` and a fresh output path using the existing dedicated T8wn test profile and matching `8TML.KEY`. The fixture covers disposable 8TML, 8SS and TXT creates, replacement, cancellation, exact public readback and positive refusal above the server limit. If a write has an uncertain outcome, inspect remote state before another attempt. Record the failing operation, HTTP code, server error code and message, normalized source hash and outcome. Keep private identifiers, signatures and keys out of shared logs. Repeat the reported 8TML failure with a sanitized copy if available. Use the known-good prior package and the same fixture to distinguish a regression from an endpoint failure.
 
 Exercise Network target `$03` failed connect and successful reconnect, invalid test credentials, delayed/fragmented replies, cancellation and uncertain outcome using the [network acceptance procedures](LOCAL_TESTING.md). Verify socket cleanup and record the next successful status operation. Open a disposable published page in an external compatible reader and follow a relative link.
 

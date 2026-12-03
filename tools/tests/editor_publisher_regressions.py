@@ -24,12 +24,19 @@ def main():
     sanitize = ["-fsanitize=address,undefined"]
     display = ["-Itests/ui_prompt_stubs", "tests/standard_result_screen_test.c",
                "src/publisher/standard_display.c"]
+    picker = [
+        "-DS64_INDEPENDENT_PUBLISHER=1", "-Itests/local_picker_stubs",
+        "tests/local_picker_test.c", "src/publisher/local_picker.c",
+        "src/publisher/standard_display.c", "src/publisher/standard_publish_names.c",
+        "src/platform/dos_dir.c", "src/platform/dos.c", "src/charset.c",
+    ]
     cases = [
         ("REU window scans", reu + ["tests/reu_window_scan_test.c", "src/buffer_reu.c",
                                     "src/clipboard.c", "src/history_reu.c", "src/editor.c"]),
         ("Publisher round-trip", publish + publisher + ["src/buffer.c"]),
         ("Publisher round-trip with REU", publish + reu + publisher + ["src/buffer_reu.c"]),
         ("Publisher result screen", ["-Werror"] + display),
+        ("Publisher local picker keyboard and mouse", ["-Werror"] + picker),
     ]
     if args.sanitizers:
         cases.extend([

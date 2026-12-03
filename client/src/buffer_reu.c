@@ -8,8 +8,14 @@
 
 #define S64_REU_WINDOW_SIZE 64u
 
+/* The shipping Publisher appends and reads source without moving the gap.
+ * Other Publisher builds and host fixtures may still use editing primitives. */
+#if defined(S64_INDEPENDENT_PUBLISHER) && defined(S64_STORAGE_READ_ONLY)
+#define S64_REU_PUBLISHER_READ_ONLY 1
+#endif
+
 static unsigned char reu_window[S64_REU_WINDOW_SIZE];
-#ifndef S64_INDEPENDENT_PUBLISHER
+#ifndef S64_REU_PUBLISHER_READ_ONLY
 static unsigned char reu_insert_value;
 #endif
 static const S64Buffer* reu_window_owner;
@@ -48,9 +54,7 @@ static unsigned int physical_position(
     );
 }
 
-#ifndef S64_INDEPENDENT_PUBLISHER
-/* The independent Publisher fills the buffer with append and reads it back.
- * It never moves the physical gap. */
+#ifndef S64_REU_PUBLISHER_READ_ONLY
 static int move_gap(S64Buffer* buffer, unsigned int position)
 {
     unsigned int distance;
@@ -173,7 +177,7 @@ unsigned int s64_buffer_length(const S64Buffer* buffer)
     );
 }
 
-#ifndef S64_INDEPENDENT_PUBLISHER
+#ifndef S64_REU_PUBLISHER_READ_ONLY
 unsigned int s64_buffer_cursor(const S64Buffer* buffer)
 {
     return buffer->cursor;
@@ -208,7 +212,7 @@ unsigned char s64_buffer_char_at(
     return reu_window[physical - reu_window_start];
 }
 
-#ifndef S64_INDEPENDENT_PUBLISHER
+#ifndef S64_REU_PUBLISHER_READ_ONLY
 unsigned int s64_buffer_read(
     const S64Buffer* buffer,
     unsigned int start,
@@ -317,7 +321,7 @@ int s64_buffer_move_cursor(S64Buffer* buffer, unsigned int position)
     return 1;
 }
 
-#ifndef S64_INDEPENDENT_PUBLISHER
+#ifndef S64_REU_PUBLISHER_READ_ONLY
 int s64_buffer_insert(S64Buffer* buffer, unsigned char value)
 {
     if (edit_read_error(buffer) || buffer->gap_start == buffer->gap_end) {
@@ -409,7 +413,9 @@ int s64_buffer_replace_with_byte(
 #if defined(__CC65__) && defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
 #pragma code-name (pop)
 #endif
+#endif
 
+#ifndef S64_REU_PUBLISHER_READ_ONLY
 int s64_buffer_backspace(S64Buffer* buffer)
 {
     if (edit_read_error(buffer) || buffer->cursor == 0u) {
@@ -425,6 +431,7 @@ int s64_buffer_backspace(S64Buffer* buffer)
     --buffer->cursor;
     return 1;
 }
+
 int s64_buffer_delete(S64Buffer* buffer)
 {
     if (edit_read_error(buffer) || buffer->cursor >= s64_buffer_length(buffer)) {

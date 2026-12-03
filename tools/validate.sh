@@ -80,14 +80,6 @@ cc -std=c99 -Wall -Wextra -Werror -Iclient/src \
     client/src/platform/dos.c client/src/charset.c -o "$TMP_BIN"
 "$TMP_BIN"
 
-echo "== Host local file picker keyboard and mouse tests =="
-cc -std=c99 -Wall -Wextra -Werror -DS64_INDEPENDENT_PUBLISHER=1 -Iclient/tests/local_picker_stubs -Iclient/src \
-    client/tests/local_picker_test.c client/src/publisher/local_picker.c client/src/publisher/standard_publish_names.c \
-    client/src/publisher/standard_display.c \
-    client/src/platform/dos_dir.c client/src/platform/dos.c \
-    client/src/charset.c -o "$TMP_BIN"
-"$TMP_BIN"
-
 echo "== Host public browser protocol/HTTP tests =="
 cc -std=c89 -Wall -Wextra -Werror -Iclient/src \
     client/tests/browser_protocol_test.c client/src/browser/protocol.c -o "$TMP_BIN"

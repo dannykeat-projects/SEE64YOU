@@ -131,6 +131,16 @@ int main(void) {
         && s64_buffer_char_at(&editor.buffer,5u)=='!',33);
     require(s64_editor_undo(&editor),34);
     exact(35);
+    s64_editor_init(&editor);
+    memset(chunk, 'x', sizeof(chunk));
+    for (i=0;i<16u;++i) {
+        require(s64_buffer_append(&editor.buffer,chunk,sizeof(chunk)),36);
+    }
+    s64_editor_document_loaded(&editor);
+    require(editor.view_start>0u,37);
+    s64_editor_toggle_word_wrap(&editor);
+    require(editor.view_start==0u && editor.view_cursor_row==0u
+        && editor.view_cursor_column==39u,38);
     checkpoint(67u);
     fixture(64u);
     checkpoint(60u);
