@@ -16,17 +16,19 @@ permissions:
 
 jobs:
   package:
-    if: github.event.repository.private && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, linux, x64, terra64]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Check out exact PR source
         uses: actions/checkout@v4
 
-      - name: Verify the preinstalled toolchain
+      - name: Load cc65 on the GitHub-hosted runner
+        working-directory: ${{ runner.temp }}
         run: |
-          command -v cl65 ca65 cc php python3 make
-          cl65 --version
+          apt-get download cc65
+          dpkg-deb -x cc65_*.deb cc65
+          echo "$RUNNER_TEMP/cc65/usr/bin" >> "$GITHUB_PATH"
+          echo "CC65_HOME=$RUNNER_TEMP/cc65/usr/share/cc65" >> "$GITHUB_ENV"
 
       - name: Run manifest and release-inventory regressions
         run: |
