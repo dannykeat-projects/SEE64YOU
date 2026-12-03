@@ -24,8 +24,6 @@ The Editor saves on explicit command only; **no periodic autosave or idle-time d
 
 Replacement saves retain the original as `<filename>.bak` until the new file is installed. A failed final rename attempts to restore the original and preserves the completed `<filename>.tmp`. If either recovery file already exists, “Recover .tmp/.bak first” blocks writing. Inspect those copies and save recovered text under a new name before removing them explicitly. For a recovery filename longer than the Editor's 33-character path limit, first copy it to a shorter name using an external file manager. See [runtime](C64U-RUNTIME.md) for failure and recovery details.
 
-The existing 16 MiB REU provides working storage, but the current fixed document/history capacities remain. Resource expansion, new allocator designs and large clipboard work should be considered only after measurements show they are required. Preserve responsive incremental redraws, existing source, reversible operations and clean machine-state restoration.
-
 Copy/cut/paste supports the current 61,440-byte document/clipboard limit; an over-capacity paste is refused before replacing a selection. Undo history remains bounded, so a large edit may not be undoable. Help and menu dismissal repaint the covered document rows, including blank rows below short documents.
 
 An interrupted REU paste or undo/redo can leave partial changes. The Editor reports failure, redraws the current text, marks possible changes unsaved and discards unreliable history. This is not automatic rollback: inspect the text and save a separate copy before continuing. A failed operation that changes no bytes, such as an over-capacity paste, retains the existing document.

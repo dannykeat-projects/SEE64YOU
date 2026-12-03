@@ -8,7 +8,7 @@ The optional site is a PHP 8.1+ flat-file publishing service and a simple modern
 
 Upload the complete packaged `see64you-site/` directory to an unused web folder, including access-control files. The server must write configuration, `pages/`, `posts/` and `data/`. Deny direct access to `data/` with the included Apache `.htaccess` or equivalent server rules. Open `start.php` / `setup.php` in a modern browser; the setup marker enables first-run configuration and is removed after setup. Do not expose setup again on a configured site.
 
-Provision the C64U direct key over **HTTPS** in `pair.php`. The site password stays in the modern browser; C64U publishing uses the dedicated direct key and explicit plain-HTTP consent. See [installation](INSTALL.md) and [protocol](PROTOCOL.md).
+Provision the C64U direct key over **HTTPS** in `pair.php`. The site password stays in the modern browser; C64U publishing uses the dedicated direct key and explicit plain-HTTP consent. The current independent Publisher uses a different server protocol. [Current Publisher setup](INSTALL.md)
 
 ## Files and rendering
 
