@@ -7,13 +7,17 @@
 
 #define SCREEN_COLUMNS 40u
 #define EDITOR_FIRST_ROW 1u
-#define EDITOR_ROWS 23u
+#define EDITOR_ROWS S64_WRAP_ROWS
 #define STATUS_ROW 24u
 #define SCREEN_RAM ((volatile unsigned char*)0x0400u)
+
 
 void __fastcall__ s64_ui_status_line_fast(unsigned int value);
 void __fastcall__ s64_ui_status_column_fast(unsigned int value);
 void s64_ui_status_dirty_fast(void);
+#ifdef __CC65__
+void __fastcall__ s64_ui_body_row_fast(const unsigned char* cells);
+#endif
 
 static unsigned char http_ready;
 static S64DocumentKind current_kind;
@@ -21,13 +25,14 @@ static const S64Document* active_document;
 static unsigned char dos_ready;
 static unsigned char header_rendered;
 static unsigned char body_rows;
-static unsigned char partial_first_row;
 static unsigned char partial_char_edit;
 static unsigned char cursor_position_valid;
 static unsigned char cursor_col;
 static unsigned char cursor_row;
 static unsigned char cursor_visible;
 static unsigned int rendered_view_start;
+static unsigned char scroll_rows_valid;
+static unsigned char scroll_requested;
 static unsigned int rendered_view_column;
 static unsigned char rendered_word_wrap;
 static unsigned char rendered_selection;
@@ -184,14 +189,14 @@ static void flush_body_row(unsigned char row)
 {
     unsigned char col;
 
-    if (partial_first_row != 0u && row < partial_first_row) {
-        return;
-    }
-
     gotoxy(0u, row);
     revers(0);
     if (row_selection_end == 0u) {
+#ifdef __CC65__
+        s64_ui_body_row_fast(row_chars);
+#else
         cputs((const char*)row_chars);
+#endif
         return;
     }
 
@@ -239,31 +244,31 @@ static void render_status(const S64Editor* editor)
 {
     memcpy(
         row_chars,
-        "Ln 0000 Col 0000 INS     OFF  WRP       ",
+        "Ln 00000 Col 00000 INS     OFF WRP      ",
         SCREEN_COLUMNS
     );
     row_chars[SCREEN_COLUMNS] = '\0';
 
     if (!editor->insert_mode) {
-        memcpy(&row_chars[17], "OVR", 3u);
+        memcpy(&row_chars[19], "OVR", 3u);
     }
     if (editor->dirty) {
-        memcpy(&row_chars[20], " MOD", 4u);
+        memcpy(&row_chars[22], " MOD", 4u);
     }
     if (dos_ready) {
-        memcpy(&row_chars[25], "DOS ", 4u);
+        memcpy(&row_chars[27], "DOS ", 4u);
     } else if (http_ready) {
-        memcpy(&row_chars[25], "HTTP", 4u);
+        memcpy(&row_chars[27], "HTTP", 4u);
     }
     if (!editor->word_wrap) {
-        memcpy(&row_chars[30], "HOR", 3u);
+        memcpy(&row_chars[31], "HOR", 3u);
     }
     rendered_selection = (unsigned char)(editor->mark_mode
         || render_selection_bounds(editor, 0, 0));
     if (editor->mark_mode) {
-        memcpy(&row_chars[33], " MARK", 5u);
+        memcpy(&row_chars[35], " MARK", 5u);
     } else if (rendered_selection) {
-        memcpy(&row_chars[33], " SEL ", 5u);
+        memcpy(&row_chars[35], " SEL ", 5u);
     }
 
     render_status_text((const char*)row_chars);
@@ -279,6 +284,19 @@ static unsigned int render_line_end(
 {
     return s64_buffer_find_byte(buffer, position, '\n');
 }
+
+#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
+#pragma code-name (push, "CODE")
+#endif
+static void remember_wrapped_rows(const S64Editor* editor, unsigned char rows)
+{
+    scroll_rows_valid = !partial_char_edit && rows == EDITOR_ROWS;
+    s64_wrap_cache_owner = !partial_char_edit && rows > S64_WRAP_RESUME_ROW ? editor : 0;
+    s64_wrap_cache_length = s64_buffer_length(&editor->buffer);
+}
+#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
+#pragma code-name (pop)
+#endif
 
 static void render_body_wrapped(
     const S64Editor* editor,
@@ -301,15 +319,43 @@ static void render_body_wrapped(
     unsigned char rendered_rows = 0u;
 
     has_selection = render_selection_bounds(editor, &selection_start, &selection_end);
+#ifdef __CC65__
+    scroll_requested = scroll_requested && editor->view_start == s64_wrap_rows[1];
+    if (scroll_requested) {
+        /* Rows above the tail read at most one cell past their right edge.
+         * The append is beyond that lookahead, so shift only intact rows.
+         * Both rows already have the Editor's uniform body colour. */
+        for (position = SCREEN_COLUMNS; position < S64_WRAP_ANCHOR * SCREEN_COLUMNS;
+            position += SCREEN_COLUMNS) {
+            memcpy((void*)(SCREEN_RAM + position),
+                (const void*)(SCREEN_RAM + position + SCREEN_COLUMNS), SCREEN_COLUMNS);
+        }
+        s64_wrap_shift_rows();
+    }
+#else
+    scroll_requested = 0u;
+#endif
     row = EDITOR_FIRST_ROW;
-    if (partial_char_edit) {
+    if (scroll_requested) {
+        rendered_rows = S64_WRAP_ANCHOR - 1u;
+        position = s64_wrap_rows[rendered_rows];
+        row += rendered_rows;
+    } else if (partial_char_edit == S64_EDIT_REDRAW_CACHED_TAIL) {
+        if (s64_wrap_cache_owner == editor) {
+            rendered_rows = S64_WRAP_RESUME_ROW;
+            position = s64_wrap_rows[rendered_rows];
+            row += rendered_rows;
+        }
+        partial_char_edit = 0u;
+    } else if (partial_char_edit) {
         position = cursor - editor->view_cursor_column;
-        rendered_rows = (unsigned char)(partial_first_row - EDITOR_FIRST_ROW);
-        row = partial_first_row;
+        rendered_rows = editor->view_cursor_row;
+        row += rendered_rows;
     }
 
     for (; row < STATUS_ROW; ++row) {
-        prepare_row();
+        s64_wrap_rows[row - EDITOR_FIRST_ROW] = position;
+        row_selection_end = 0u;
         read_count = s64_buffer_read(
             &editor->buffer,
             position,
@@ -334,25 +380,12 @@ static void render_body_wrapped(
             select_row_span(position, col, selection_start, selection_end);
         }
         position += col + line_break;
-
-        if (partial_char_edit
-            && row >= partial_first_row
-            && line_break
-            && col < SCREEN_COLUMNS - 1u) {
-            /* A single-cell edit within a short row leaves later rows intact.
-             * Include one trailing blank to erase a deleted final character. */
-            unsigned char changed = editor->view_cursor_column;
-            if (changed != 0u) --changed;
-            gotoxy(changed, row);
-            revers(0);
-            while (changed <= col) {
-                cputc(row_chars[changed++]);
-            }
+        flush_body_row(row);
+        if (partial_char_edit && editor->local_edit == S64_EDIT_REDRAW_ROW) {
+            /* Rows after a short in-place edit still show the same text. */
             rendered_rows = previous_rows;
             break;
         }
-
-        flush_body_row(row);
         ++rendered_rows;
 
         if (position >= length && found) {
@@ -360,6 +393,7 @@ static void render_body_wrapped(
         }
     }
 
+    remember_wrapped_rows(editor, rendered_rows);
     finish_body_rows(rendered_rows, previous_rows);
 
     if (!found) {
@@ -470,7 +504,6 @@ void s64_ui_init(const S64Document* document)
 
     header_rendered = 0u;
     body_rows = 0u;
-    partial_first_row = 0u;
     partial_char_edit = 0u;
     cursor_position_valid = 0u;
     cursor_visible = 0u;
@@ -509,39 +542,35 @@ void s64_ui_render(const S64Editor* editor)
     rendered_view_start = editor->view_start;
     rendered_view_column = editor->view_column;
     rendered_word_wrap = editor->word_wrap;
-    partial_first_row = 0u;
+    scroll_requested = 0u;
     partial_char_edit = 0u;
     show_editor_cursor(next_cursor_col, next_cursor_row);
 }
 
-void s64_ui_render_edit(const S64Editor* editor, unsigned char first_body_row)
+#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
+#pragma code-name (push, "CODE")
+#endif
+void s64_ui_render_edit(const S64Editor* editor)
 {
-    partial_char_edit = (unsigned char)(first_body_row & 0x80u);
-    first_body_row &= 0x7fu;
-
-    if (!cursor_position_valid
-        || !editor->word_wrap
-        || editor->mark_mode
-        || rendered_selection
-        || render_selection_bounds(editor, 0, 0)
-        || !rendered_view_matches(editor)
-        || first_body_row >= EDITOR_ROWS) {
-        partial_char_edit = 0u;
-        s64_ui_render(editor);
-        return;
+    partial_char_edit = 0u;
+    if (cursor_position_valid && !rendered_selection && rendered_view_matches(editor)) {
+        partial_char_edit = editor->local_edit;
     }
-
-    partial_first_row = (unsigned char)(EDITOR_FIRST_ROW + first_body_row);
     s64_ui_render(editor);
 }
 
 #if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
 /* Appending should leave the model overlay loaded for the next keystroke. */
-#pragma code-name (push, "CODE")
 #endif
 unsigned char s64_ui_render_append(const S64Editor* editor, unsigned char value)
 {
     if (!cursor_position_valid) return 0u;
+    if (editor->view_start != rendered_view_start) {
+        scroll_requested = editor->word_wrap && rendered_word_wrap && scroll_rows_valid
+            && !rendered_selection
+            && s64_buffer_cursor(&editor->buffer) > s64_wrap_rows[S64_WRAP_ANCHOR] + SCREEN_COLUMNS + 1u;
+        return 0u;
+    }
 
     hide_editor_cursor();
     if (value != '\n') {
@@ -637,7 +666,6 @@ void s64_ui_begin_overlay(void)
     /* Modal content can occupy rows beyond the current source viewport. */
     header_rendered = 0u;
     body_rows = EDITOR_ROWS;
-    partial_first_row = 0u;
     partial_char_edit = 0u;
     cursor_position_valid = 0u;
 }

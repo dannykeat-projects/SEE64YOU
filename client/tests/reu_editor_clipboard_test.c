@@ -10,6 +10,7 @@
 #define TEST_REU_BANKS 2u
 #define TEST_REU_BANK_SIZE 65536u
 #define TEST_TEXT_LENGTH 1024u
+#define FIRST_PASTE_BLOCK 128u
 
 static unsigned char fake_reu[TEST_REU_BANKS][TEST_REU_BANK_SIZE];
 static unsigned int fail_clipboard_read;
@@ -94,6 +95,22 @@ static void require_document(const S64Editor* editor, unsigned int length)
     }
 }
 
+static void require_replacement(const S64Editor* editor, unsigned int length)
+{
+    unsigned char flank[4];
+    unsigned int i;
+
+    require(s64_buffer_length(&editor->buffer) == length + 8u, "replacement document length");
+    require(s64_buffer_read(&editor->buffer, 0u, flank, sizeof(flank)) == sizeof(flank)
+        && !memcmp(flank, "pre\n", sizeof(flank)), "replacement retains prefix");
+    for (i = 0u; i < length; ++i) {
+        require(s64_buffer_char_at(&editor->buffer, 4u + i) == fixture_value(i),
+            "replacement preserves clipboard bytes in order");
+    }
+    require(s64_buffer_read(&editor->buffer, 4u + length, flank, sizeof(flank)) == sizeof(flank)
+        && !memcmp(flank, "\nend", sizeof(flank)), "replacement retains suffix");
+}
+
 int main(void)
 {
     S64Editor editor;
@@ -145,16 +162,16 @@ int main(void)
     fail_clipboard_read = 2u;
     require(!s64_editor_paste(&editor, &clipboard), "second clipboard read fails");
     require(editor.dirty, "partial clipboard paste is dirty");
-    require_document(&editor, 64u);
-    require(editor.column == 65u, "partial paste cursor is recalculated");
+    require_document(&editor, FIRST_PASTE_BLOCK);
+    require(editor.column == FIRST_PASTE_BLOCK + 1u, "partial paste cursor is recalculated");
     require(!s64_editor_undo(&editor), "partial paste discards unreliable history");
 
     s64_editor_init(&editor);
     fail_document_store = 2u;
     require(!s64_editor_paste(&editor, &clipboard), "midpaste document write fails");
     require(editor.dirty, "partial failed write is dirty");
-    require_document(&editor, 64u);
-    require(editor.column == 65u, "failed write cursor is recalculated");
+    require_document(&editor, FIRST_PASTE_BLOCK);
+    require(editor.column == FIRST_PASTE_BLOCK + 1u, "failed write cursor is recalculated");
     require(!s64_editor_undo(&editor), "failed write discards unreliable history");
 
     s64_editor_init(&editor);
@@ -166,6 +183,31 @@ int main(void)
     require(editor.dirty, "deleted selection is dirty after failed paste");
     require(s64_buffer_length(&editor.buffer) == 0u, "failed replacement preserves current bytes");
     require(!s64_editor_undo(&editor), "failed replacement discards unreliable history");
+
+    s64_editor_init(&editor);
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)"pre\ncut\nend", 11u),
+        "partial replacement fixture");
+    s64_editor_document_loaded(&editor);
+    require(s64_editor_go_to_line(&editor, 2u), "position on replacement row");
+    s64_editor_toggle_mark(&editor);
+    s64_editor_end(&editor);
+    require(s64_editor_has_selection(&editor), "select only the middle line");
+    fail_clipboard_read = 2u;
+    require(!s64_editor_paste(&editor, &clipboard), "replacement fails after the first block");
+    require_replacement(&editor, FIRST_PASTE_BLOCK);
+    require(editor.dirty && editor.line == 2u && editor.column == FIRST_PASTE_BLOCK + 1u
+        && !editor.mark_mode && !s64_editor_has_selection(&editor), "partial replacement leaves a usable cursor");
+    require(!s64_editor_undo(&editor) && clipboard.length == TEST_TEXT_LENGTH,
+        "partial replacement invalidates old history and keeps clipboard");
+    s64_editor_toggle_mark(&editor);
+    s64_editor_home(&editor);
+    /* Wrapped Home may stop at the visual row start. Extend back to the
+     * first inserted byte before retrying the failed replacement. */
+    while (s64_buffer_cursor(&editor.buffer) > 4u) s64_editor_left(&editor);
+    require(s64_editor_has_selection(&editor) && s64_editor_paste(&editor, &clipboard),
+        "reselect the partial replacement and retry");
+    require_replacement(&editor, TEST_TEXT_LENGTH);
+    require(!s64_editor_undo(&editor), "oversized replacement does not revive older history");
 
     s64_editor_init(&editor);
     require(s64_buffer_append(&editor.buffer, (const unsigned char*)"one two", 7u),

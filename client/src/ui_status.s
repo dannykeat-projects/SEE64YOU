@@ -6,14 +6,17 @@
 
         .export _s64_ui_status_line_fast
         .export _s64_ui_status_column_fast
-        .export _s64_ui_status_dirty_fast
+        .export _s64_ui_status_dirty_fast, _s64_wrap_shift_rows
+        .export _s64_ui_body_row_fast
+        .import _s64_wrap_rows
 
         .importzp ptr1, ptr2
+        .include "c64.inc"
 
 STATUS_BASE     = $07C0
 STATUS_LINE     = STATUS_BASE + 3
-STATUS_COLUMN   = STATUS_BASE + 12
-STATUS_DIRTY    = STATUS_BASE + 20
+STATUS_COLUMN   = STATUS_BASE + 13
+STATUS_DIRTY    = STATUS_BASE + 22
 REVERSE_ZERO    = $B0
 REVERSE_SPACE   = $A0
 
@@ -27,7 +30,7 @@ _s64_ui_status_line_fast:
         sta     ptr2
         lda     #>STATUS_LINE
         sta     ptr2+1
-        jmp     format4
+        jmp     format5
 
 ; __fastcall__: unsigned int arrives in A/X.
 _s64_ui_status_column_fast:
@@ -38,94 +41,96 @@ _s64_ui_status_column_fast:
         lda     #>STATUS_COLUMN
         sta     ptr2+1
 
-; Render a zero-padded four-digit unsigned value from ptr1 to ptr2.
-; SEE64YOU's 4 KiB document capacity keeps line/column values <= 4097.
-format4:
-        ldx     #0
-thousands:
-        lda     ptr1+1
-        cmp     #$03
-        bcc     thousands_done
-        bne     subtract_1000
-        lda     ptr1
-        cmp     #$E8
-        bcc     thousands_done
-subtract_1000:
-        sec
-        lda     ptr1
-        sbc     #$E8
-        sta     ptr1
-        lda     ptr1+1
-        sbc     #$03
-        sta     ptr1+1
-        inx
-        bne     thousands
-thousands_done:
-        txa
-        ora     #REVERSE_ZERO
+; Render a five-digit unsigned position, including the 61,441 EOF cursor.
+format5:
         ldy     #0
-        sta     (ptr2),y
-
+digit:
         ldx     #0
-hundreds:
-        lda     ptr1+1
-        bne     subtract_100
+subtract:
         lda     ptr1
-        cmp     #100
-        bcc     hundreds_done
-subtract_100:
         sec
-        lda     ptr1
-        sbc     #100
-        sta     ptr1
+        sbc     divisor_lo,y
+        pha
         lda     ptr1+1
-        sbc     #0
+        sbc     divisor_hi,y
+        bcc     digit_done
         sta     ptr1+1
+        pla
+        sta     ptr1
         inx
-        bne     hundreds
-hundreds_done:
+        bne     subtract
+digit_done:
+        pla
         txa
         ora     #REVERSE_ZERO
-        iny
         sta     (ptr2),y
-
-        ldx     #0
-tens:
-        lda     ptr1+1
-        bne     subtract_10
-        lda     ptr1
-        cmp     #10
-        bcc     tens_done
-subtract_10:
-        sec
-        lda     ptr1
-        sbc     #10
-        sta     ptr1
-        lda     ptr1+1
-        sbc     #0
-        sta     ptr1+1
-        inx
-        bne     tens
-tens_done:
-        txa
-        ora     #REVERSE_ZERO
         iny
-        sta     (ptr2),y
+        cpy     #4
+        bne     digit
 
         lda     ptr1
         ora     #REVERSE_ZERO
-        iny
         sta     (ptr2),y
         rts
+
+divisor_lo:
+        .lobytes 10000, 1000, 100, 10
+divisor_hi:
+        .hibytes 10000, 1000, 100, 10
 
 ; The dirty flag is fixed-width in the status line: " MOD".
 _s64_ui_status_dirty_fast:
         lda     #REVERSE_SPACE
         sta     STATUS_DIRTY
-        lda     #$8D            ; reverse M (screen code 13)
+        lda     #$CD            ; reverse M (screen code 13)
         sta     STATUS_DIRTY+1
-        lda     #$8F            ; reverse O (screen code 15)
+        lda     #$CF            ; reverse O (screen code 15)
         sta     STATUS_DIRTY+2
-        lda     #$84            ; reverse D (screen code 4)
+        lda     #$C4            ; reverse D (screen code 4)
         sta     STATUS_DIRTY+3
+        rts
+
+; Scroll retained starts left by one entry, through new row 19.
+_s64_wrap_shift_rows:
+        ldx     #0
+@next:
+        lda     _s64_wrap_rows+2,x
+        sta     _s64_wrap_rows,x
+        inx
+        cpx     #38
+        bne     @next
+        rts
+
+; Draw 40 unselected body cells at the row already selected by gotoxy.
+; Body rows contain padded PETSCII and exclude line delimiters. Match
+; cc65's printable-to-screen mapping, leaving cursor placement to the UI.
+_s64_ui_body_row_fast:
+        sta     ptr1
+        stx     ptr1+1
+        ldx     CHARCOLOR
+        ldy     #0
+@next:
+        lda     (ptr1),y
+        bmi     @high
+        cmp     #$60
+        bcs     @graphics
+        and     #$3f
+        bpl     @put
+@graphics:
+        and     #$df
+        bpl     @put
+@high:
+        and     #$7f
+        cmp     #$7e
+        bne     @uppercase
+        lda     #$5e
+@uppercase:
+        ora     #$40
+@put:
+        sta     (SCREEN_PTR),y
+        txa
+        sta     (CRAM_PTR),y
+        iny
+        cpy     #40
+        bne     @next
         rts

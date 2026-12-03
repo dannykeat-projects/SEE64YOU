@@ -40,6 +40,7 @@ def main():
             "src/input/input.c", "src/input/repeat.s", "src/charset.c")):
         obj = build / f"{index}.o"
         subprocess.run(["cl65", "-t", "c64", "-Os", "-DS64_NATIVE_PETSCII=1",
+                        "-DS64_INDEPENDENT_EDITOR=1",
                         "-I", str(ROOT / "client/src"), "-c", "-o", str(obj),
                         str(ROOT / "client" / source)], check=True)
         objects.append(str(obj))
@@ -58,7 +59,7 @@ def main():
             stdout=log, stderr=subprocess.STDOUT)
         try:
             check_result()
-            print("PASS 18 modifier/ordinary-key decoding cases; physical timing unverified")
+            print("PASS native modifier decoding, bounded redraw scheduling and queued key order")
         finally:
             if process.poll() is None:
                 process.terminate()

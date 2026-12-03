@@ -23,6 +23,18 @@
 #define S64_REPEAT_DELAY 18u
 #define S64_REPEAT_RATE 4u
 
+#ifdef S64_INDEPENDENT_EDITOR
+unsigned char s64_input_defer_redraw(unsigned char pending)
+{
+    static unsigned char started;
+    unsigned char now = S64_JIFFY_LOW;
+
+    if (!pending) started = now;
+    return S64_KEY_COUNT != 0u && pending < 3u
+        && (unsigned char)(now - started) < 2u;
+}
+#endif
+
 static unsigned char modifier_repeat_state = 0xffu;
 static unsigned char modifier_repeat_tick;
 #ifdef S64_REU_BUFFER
@@ -266,6 +278,13 @@ void s64_input_shutdown(void)
 
 unsigned char s64_input_read(S64InputEvent* event, unsigned char idle_jiffies)
 {
+    static const unsigned char function_keys[] = {
+        S64_INPUT_TOGGLE_MARK, S64_INPUT_COPY, S64_INPUT_CUT, S64_INPUT_PASTE,
+        S64_INPUT_FIND_NEXT, S64_INPUT_FIND_PREVIOUS, S64_INPUT_REPLACE, S64_INPUT_HELP
+    };
+    static const unsigned char commodore_keys[] = {
+        S64_INPUT_NEW, S64_INPUT_OPEN, S64_INPUT_SAVE, S64_INPUT_SAVE_AS
+    };
     unsigned char key;
     unsigned char raw_key;
     unsigned char modifiers;
@@ -321,28 +340,18 @@ unsigned char s64_input_read(S64InputEvent* event, unsigned char idle_jiffies)
             event->type = S64_INPUT_MENU;
             return 1u;
         }
-        switch (key) {
-            case CH_F1:
-            case CH_F2:
-                event->type = S64_INPUT_NEW;
-                return 1u;
-            case CH_F3:
-            case CH_F4:
-                event->type = S64_INPUT_OPEN;
-                return 1u;
-            case CH_F5:
-            case CH_F6:
-                event->type = S64_INPUT_SAVE;
-                return 1u;
-            case CH_F7:
-            case CH_F8:
-                event->type = S64_INPUT_SAVE_AS;
-                return 1u;
-            default:
-                break;
+        if (key >= CH_F1 && key <= CH_F8) {
+            event->type = commodore_keys[(key - CH_F1) & 3u];
+            return 1u;
         }
     }
 
+    /* KERNAL function codes are contiguous, with F1/F3/F5/F7 preceding
+     * F2/F4/F6/F8. Keep their PETSCII ordering in the tables above. */
+    if (key >= CH_F1 && key <= CH_F8) {
+        event->type = function_keys[key - CH_F1];
+        return 1u;
+    }
     switch (key) {
         case CH_CURS_LEFT:
             event->type = S64_INPUT_LEFT;
@@ -367,30 +376,6 @@ unsigned char s64_input_read(S64InputEvent* event, unsigned char idle_jiffies)
             return 1u;
         case CH_ENTER:
             event->type = S64_INPUT_NEWLINE;
-            return 1u;
-        case CH_F1:
-            event->type = S64_INPUT_TOGGLE_MARK;
-            return 1u;
-        case CH_F2:
-            event->type = S64_INPUT_FIND_NEXT;
-            return 1u;
-        case CH_F3:
-            event->type = S64_INPUT_COPY;
-            return 1u;
-        case CH_F4:
-            event->type = S64_INPUT_FIND_PREVIOUS;
-            return 1u;
-        case CH_F5:
-            event->type = S64_INPUT_CUT;
-            return 1u;
-        case CH_F6:
-            event->type = S64_INPUT_REPLACE;
-            return 1u;
-        case CH_F7:
-            event->type = S64_INPUT_PASTE;
-            return 1u;
-        case CH_F8:
-            event->type = S64_INPUT_HELP;
             return 1u;
         case CH_STOP:
             event->type = S64_INPUT_EXIT;

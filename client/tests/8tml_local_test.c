@@ -42,6 +42,7 @@ static unsigned char fail_cleanup;
 static unsigned char open_mode;
 static unsigned int read_offset;
 static unsigned int close_count;
+static unsigned char fail_close;
 static unsigned char fail_write;
 static unsigned char fail_rename;
 static unsigned char stat_count;
@@ -171,7 +172,7 @@ static S64UciResult mock_execute(
 
     if (opcode == 0x05u) {
         require(open_mode == 2u && part_count == 2u, "write temp is open");
-        if (fail_write) {
+        if (fail_write && --fail_write == 0u) {
             reply_status(reply, "87,ACCESS DENIED");
             return S64_UCI_OK;
         }
@@ -185,6 +186,10 @@ static S64UciResult mock_execute(
     if (opcode == 0x03u) {
         open_mode = 0u;
         ++close_count;
+        if (fail_close) {
+            fail_close = 0u;
+            return S64_UCI_TIMEOUT;
+        }
         reply_status(reply, "00,OK");
         return S64_UCI_OK;
     }
@@ -375,11 +380,29 @@ int main(void)
         && file_exists && file_checksum() == saved_checksum,
         "existing recoverable temp and original stay byte exact");
     temporary_exists = 0u;
-    fail_write = 1u;
-    require(s64_local_save(&local) == S64_LOCAL_IO_ERROR, "write failure reported");
-    require(!temporary_exists && file_length == saved_length && file_checksum() == saved_checksum,
-        "write failure preserves original and removes temp");
-    fail_write = 0u;
+    fail_write = 2u;
+    require(s64_local_save_as(&local, "source.8tml", 1u) == S64_LOCAL_IO_ERROR,
+        "mid-write replacement failure reported");
+    require(!temporary_exists && !backup_exists && !open_mode
+        && temporary_length > 0u && temporary_length < saved_length
+        && file_length == saved_length && file_checksum() == saved_checksum,
+        "mid-write failure preserves original and removes closed partial temp");
+    require(s64_local_save_as(&local, "source.8tml", 1u) == S64_LOCAL_OK
+        && !temporary_exists && !backup_exists && file_checksum() == saved_checksum,
+        "replacement retries after a cleaned-up partial write");
+
+    fail_close = 1u;
+    require(s64_local_save_as(&local, "Copy", 0u) == S64_LOCAL_IO_ERROR,
+        "lost close reply prevents installing a Save As destination");
+    require(!strcmp(local.filename, "source.8tml") && file_length == saved_length
+        && file_exists && file_checksum() == saved_checksum && !backup_exists
+        && temporary_exists && !open_mode && !strcmp(temporary_name, "Copy.8tml.tmp")
+        && temporary_length == saved_length && !memcmp(temporary_data, file_data, saved_length),
+        "lost close reply preserves original and every completed temporary byte");
+    require(s64_local_save_as(&local, "Copy", 0u) == S64_LOCAL_RECOVERY_CONFLICT
+        && temporary_exists && !memcmp(temporary_data, file_data, saved_length),
+        "Save As retry preserves unverified temporary for inspection");
+    temporary_exists = 0u; /* Simulate manual recovery before other cases. */
     strcpy(backup_name, "source.8tml.bak");
     memcpy(backup_data, "old backup", 10u);
     backup_length = 10u;

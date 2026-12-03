@@ -12,6 +12,8 @@ The independent Editor keeps typing, input, REU buffers/history and descriptor v
 
 Public storage entry points use generated FILE overlay wrappers so callers can safely arrive from another overlay. Entry discovery scans raw source, which must keep shared braces outside preprocessor alternatives; an unbalanced scan fails the build. The overlay regression checks the storage header's complete public API against discovered definitions.
 
+The Editor shares the visible wrapped row starts between the renderer and the edit model. Appending at the end of a document can resume wrapping from a cached row whose lookahead predates the append. The one-row scroll path shifts the retained boundaries with the screen rows. Other edits and viewport recalculation invalidate reuse by the model.
+
 ## Publication
 
 The independently launched Publisher loads `.8tml`, `.8ss` and `.txt` source using its compact read-only codec/storage path and sends ASCII/LF bytes through standard API 1 status/challenge/list/put operations over UCI Network `$03`. The filename selects the shared codec's document kind: 8TML header validation remains required, while 8SS and text use literal headerless source. Streaming HMAC appends its signature after the source; local filenames and remote paths stay separate. Existing names require explicit confirmation, with no conditional-write guarantee in the test draft. Other Editor text suffixes remain local.

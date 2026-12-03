@@ -119,6 +119,11 @@ static unsigned char allow_discard(void)
     return !editor.dirty || s64_ui_prompt_yes_no("Discard changes? Y/N");
 }
 
+static void redraw_editor(void)
+{
+    s64_ui_render(&editor);
+}
+
 static void show_local_result(S64LocalResult result)
 {
     s64_ui_message(s64_local_result_message(&local_document, result));
@@ -148,7 +153,7 @@ static void launch_publisher(void)
         s64_ui_message("Persistent Publisher fit failed");
         return;
     }
-    s64_ui_render(&editor);
+    redraw_editor();
 #else
     unsigned char prepared;
 
@@ -227,7 +232,7 @@ static void launch_publisher(void)
     }
 
     if (!s64_editor_handoff_store(&editor, &document, &local_document)) {
-        s64_ui_render(&editor);
+        redraw_editor();
         s64_ui_message("Publish handoff failed");
         return;
     }
@@ -287,7 +292,7 @@ static void offer_recovery(void)
     s64_editor_document_loaded(&editor);
     keep_snapshot = 0u;
     editor.dirty = 1u;
-    s64_ui_render(&editor);
+    redraw_editor();
     s64_ui_message("Recovered snapshot");
 }
 
@@ -296,7 +301,7 @@ static void finish_load(const char* message)
     S64LocalResult result;
     s64_editor_document_loaded(&editor);
     result = clear_recovery_snapshot();
-    s64_ui_render(&editor);
+    redraw_editor();
     if (result == S64_LOCAL_OK) s64_ui_message(message);
     else show_local_result(result);
 }
@@ -306,11 +311,11 @@ static void new_document(void)
     S64LocalResult result;
     S64DocumentKind kind = s64_ui_select_document_kind();
     if (kind == 0) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
     if (!allow_discard()) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
 
@@ -330,11 +335,11 @@ static void open_document(void)
 
     if (!local_storage_ready()) return;
     if (!allow_discard()) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
     if (!s64_ui_prompt_text("Open: ", filename, sizeof(filename))) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
 
@@ -343,7 +348,7 @@ static void open_document(void)
     if (result != S64_LOCAL_OK) {
         if (s64_local_document_replaced(&local_document)) {
             s64_editor_document_loaded(&editor);
-            s64_ui_render(&editor);
+            redraw_editor();
         }
         show_local_result(result);
         return;
@@ -359,7 +364,7 @@ static unsigned char finish_save(S64LocalResult result)
         return 0u;
     }
     s64_editor_mark_saved(&editor);
-    s64_ui_render(&editor);
+    redraw_editor();
     if (result == S64_LOCAL_OK) result = clear_recovery_snapshot();
     if (result == S64_LOCAL_OK) s64_ui_message("File saved");
     else show_local_result(result);
@@ -373,7 +378,7 @@ static unsigned char save_as_document(void)
 
     if (!local_storage_ready()) return 0u;
     if (!s64_ui_prompt_text("Save as: ", filename, sizeof(filename))) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return 0u;
     }
 
@@ -381,7 +386,7 @@ static unsigned char save_as_document(void)
     result = s64_local_save_as(&local_document, filename, 0u);
     if (result == S64_LOCAL_EXISTS) {
         if (!s64_ui_prompt_yes_no("Overwrite file? Y/N")) {
-            s64_ui_render(&editor);
+            redraw_editor();
             return 0u;
         }
         s64_ui_message("Saving...");
@@ -412,7 +417,7 @@ static unsigned char confirm_exit(void)
     if (!editor.dirty) {
 #ifdef S64_INDEPENDENT_EDITOR
         if (!s64_ui_prompt_yes_no("Exit to BASIC? Y/N")) {
-            s64_ui_render(&editor);
+            redraw_editor();
             return 0u;
         }
 #endif
@@ -430,13 +435,13 @@ static unsigned char confirm_exit(void)
         show_local_result(result);
         return 0u;
     }
-    s64_ui_render(&editor);
+    redraw_editor();
     return 0u;
 }
 
 static void handle_clipboard_result(unsigned char ok, const char* failure)
 {
-    s64_ui_render(&editor);
+    redraw_editor();
     if (!ok) {
         s64_ui_message(failure);
     }
@@ -455,7 +460,7 @@ static void show_find_result(unsigned char previous)
         : (unsigned char)s64_editor_find_next(&editor, find_query, 1u);
 
     if (found) {
-        s64_ui_render(&editor);
+        redraw_editor();
     } else {
         s64_ui_message("Text not found");
     }
@@ -466,7 +471,7 @@ static void prompt_find(unsigned char previous)
     char value[SEARCH_TEXT_CAPACITY];
 
     if (!s64_ui_prompt_text("Find: ", value, SEARCH_TEXT_CAPACITY)) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
 
@@ -496,7 +501,7 @@ static void prompt_go_to_line(void)
     unsigned int line_number;
 
     if (!s64_ui_prompt_text("Go line: ", value, LINE_TEXT_CAPACITY)) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
 
@@ -510,7 +515,7 @@ static void prompt_go_to_line(void)
         return;
     }
 
-    s64_ui_render(&editor);
+    redraw_editor();
 }
 
 static void prompt_replace(void)
@@ -522,7 +527,7 @@ static void prompt_replace(void)
     unsigned int replaced = 0u;
 
     if (!s64_ui_prompt_text("Find: ", query, SEARCH_TEXT_CAPACITY)) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
 
@@ -532,12 +537,12 @@ static void prompt_replace(void)
     }
 
     if (!s64_ui_prompt_text("With: ", replacement, SEARCH_TEXT_CAPACITY)) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
 
     if (!s64_ui_prompt_text("R=one A=all: ", choice, sizeof(choice))) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
 
@@ -555,7 +560,7 @@ static void prompt_replace(void)
             return;
         }
 
-        s64_ui_render(&editor);
+        redraw_editor();
         s64_ui_message("Replaced one match");
         return;
     }
@@ -571,7 +576,7 @@ static void prompt_replace(void)
             return;
         }
 
-        s64_ui_render(&editor);
+        redraw_editor();
         strcpy(message, "Replaced ");
         strcat(append_unsigned(message + 9u, replaced), replaced == 1u ? " match" : " matches");
         s64_ui_message(message);
@@ -589,20 +594,20 @@ static void prompt_link(void)
     link_label[0] = '\0';
     if (!selected && !editing
         && !s64_ui_prompt_text("Link text: ", link_label, sizeof(link_label))) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
     if (!s64_ui_prompt_text(editing ? "New URL: " : "Link URL: ",
             link_url, sizeof(link_url))) {
-        s64_ui_render(&editor);
+        redraw_editor();
         return;
     }
     if (!s64_editor_format_link(&editor, link_label, link_url)) {
-        s64_ui_render(&editor);
+        redraw_editor();
         s64_ui_message("Invalid link or insufficient space");
         return;
     }
-    s64_ui_render(&editor);
+    redraw_editor();
 }
 
 static S64InputType run_menu(unsigned char initial_group)
@@ -614,7 +619,7 @@ static S64InputType run_menu(unsigned char initial_group)
     unsigned char clicked;
 
     for (;;) {
-        s64_ui_render(&editor);
+        redraw_editor();
         s64_menu_render(group, item);
         (void)s64_input_read(&menu_input, 0u);
 
@@ -664,6 +669,18 @@ static S64InputType run_menu(unsigned char initial_group)
     }
 }
 
+#ifdef S64_INDEPENDENT_EDITOR
+static unsigned char pending_redraw;
+
+static void flush_typing_redraw(void)
+{
+    if (pending_redraw) {
+        pending_redraw = 0u;
+        redraw_editor();
+    }
+}
+#endif
+
 int main(void)
 {
     S64InputEvent input;
@@ -672,7 +689,6 @@ int main(void)
     unsigned int previous_length;
     unsigned int previous_view_start;
     unsigned char previous_selection;
-    unsigned char previous_mark_mode;
     unsigned char previous_cursor_row;
     unsigned char cursor_only;
     unsigned char inserted_value;
@@ -724,6 +740,8 @@ int main(void)
     s64_clipboard_init(&clipboard);
     s64_document_init(&document, &editor.buffer);
 #ifdef S64_INDEPENDENT_EDITOR
+    /* The initial 8TML header puts the buffer cursor at the first body line. */
+    s64_editor_document_loaded(&editor);
     s64_dos_init(&dos, s64_uci_execute, S64_DOS_TARGET_SECONDARY);
     if (s64_dos_change_dir(&dos, S64_PACKAGE_DIRECTORY) != S64_DOS_OK) {
         s64_ui_message("Document folder unavailable");
@@ -753,7 +771,7 @@ int main(void)
     s64_uci_probe_capabilities(&uci_capabilities);
     s64_ui_set_http_ready(uci_capabilities.http_target);
     s64_ui_set_dos_ready(uci_capabilities.dos_target);
-    s64_ui_render(&editor);
+    redraw_editor();
 #ifdef S64_REU_BUFFER
     if (!restored_handoff) {
         offer_recovery();
@@ -764,14 +782,22 @@ int main(void)
 
     while (running) {
         if (s64_buffer_read_error(&editor.buffer)) {
+#ifdef S64_INDEPENDENT_EDITOR
+            pending_redraw = 0u;
+#endif
             /* Do not save, discard recovery, or act on positions derived from
              * missing REU bytes. Leave the document and disk copies intact. */
             if (s64_ui_prompt_yes_no("REU ERR Y=exit")) break;
             continue;
         }
+#ifdef S64_INDEPENDENT_EDITOR
+        (void)s64_input_read(&input, pending_redraw != 0u);
+        if (input.type != S64_INPUT_CHARACTER) flush_typing_redraw();
+#else
         if (!s64_input_read(&input, 0u)) {
             continue;
         }
+#endif
 #if defined(S64_MANAGED_OVERLAY) && !defined(S64_PERSISTENT_RUNTIME_FIT)
         /* Preserve the prepared snapshot only while live state is unchanged.
          * This also revokes resumed authority before the first user edit. */
@@ -782,8 +808,8 @@ int main(void)
 
         if (input.type == S64_INPUT_MENU || input.type == S64_INPUT_ACTIVATE) {
             input.type = run_menu(0u);
+            redraw_editor();
             if (input.type == S64_INPUT_NONE) {
-                s64_ui_render(&editor);
                 continue;
             }
         } else if (input.type == S64_INPUT_POINTER_CLICK) {
@@ -792,8 +818,8 @@ int main(void)
                 unsigned char group = s64_menu_group_at(input.column);
                 if (group != S64_MENU_NONE) {
                     input.type = run_menu(group);
+                    redraw_editor();
                     if (input.type == S64_INPUT_NONE) {
-                        s64_ui_render(&editor);
                         continue;
                     }
                 } else {
@@ -830,6 +856,7 @@ int main(void)
             continue;
         }
 
+        editor.local_edit = 0u;
         switch (input.type) {
             case S64_INPUT_CHARACTER:
             case S64_INPUT_NEWLINE:
@@ -839,37 +866,50 @@ int main(void)
                 previous_cursor = s64_buffer_cursor(&editor.buffer);
                 previous_length = s64_buffer_length(&editor.buffer);
                 previous_view_start = editor.view_start;
-                previous_selection = s64_editor_has_selection(&editor);
-                previous_mark_mode = editor.mark_mode;
+                previous_selection = editor.mark_mode || s64_editor_has_selection(&editor);
                 previous_cursor_row = editor.view_cursor_row;
                 previous_cursor_column = editor.view_cursor_column;
                 if (!(input.type == S64_INPUT_NEWLINE
                     ? s64_editor_newline(&editor)
                     : s64_editor_insert(&editor, inserted_value))) {
+#ifdef S64_INDEPENDENT_EDITOR
+                    flush_typing_redraw();
+#endif
                     s64_ui_message("Document buffer full");
                     continue;
                 }
-                if (!previous_selection
-                    && !previous_mark_mode
+                if (
+#ifdef S64_INDEPENDENT_EDITOR
+                    !pending_redraw &&
+#endif
+                    previous_cursor == previous_length
+                    && !previous_selection
                     && editor.word_wrap
-                    && editor.view_start == previous_view_start
-                    && (input.type == S64_INPUT_NEWLINE
-                        || (previous_cursor_row == editor.view_cursor_row
-                            && previous_cursor_column + 1u == editor.view_cursor_column))) {
-                    if (previous_cursor == previous_length) {
-                        if (!s64_ui_render_append(&editor, inserted_value)) {
-                            s64_ui_render(&editor);
-                        }
-                        continue;
-                    }
-                    /* A continuation row can reflow the preceding row. */
-                    if (input.type == S64_INPUT_CHARACTER && editor.insert_mode
-                        && editor.column - 1u == editor.view_cursor_column) {
-                        s64_ui_render_edit(&editor,
-                            (unsigned char)(S64_UI_EDIT_CHARACTER | previous_cursor_row));
-                        continue;
-                    }
+                    && (
+#ifdef S64_INDEPENDENT_EDITOR
+                        editor.view_start != previous_view_start ||
+#else
+                        editor.view_start == previous_view_start &&
+#endif
+                        (input.type == S64_INPUT_NEWLINE
+                            || (previous_cursor_row == editor.view_cursor_row
+                                && previous_cursor_column + 1u == editor.view_cursor_column)))
+                    && s64_ui_render_append(&editor, inserted_value)) {
+                    continue;
                 }
+#ifdef S64_INDEPENDENT_EDITOR
+                /* Keep the normal event decoder in charge of keyboard, modifier
+                 * and pointer events. Only defer paint while keys are queued. */
+                if (input.type == S64_INPUT_CHARACTER && (pending_redraw || !editor.local_edit)
+                    && s64_input_defer_redraw(pending_redraw)) {
+                    ++pending_redraw;
+                    continue;
+                }
+                if (pending_redraw) {
+                    flush_typing_redraw();
+                    continue;
+                }
+#endif
                 break;
 
             case S64_INPUT_LEFT:
@@ -936,7 +976,7 @@ int main(void)
             case S64_INPUT_HELP:
                 s64_ui_show_help();
                 (void)s64_input_read(&input, 0u);
-                s64_ui_render(&editor);
+                redraw_editor();
                 continue;
 
             case S64_INPUT_TOGGLE_MARK:
@@ -946,10 +986,7 @@ int main(void)
                 s64_editor_select_all(&editor);
                 break;
             case S64_INPUT_COPY:
-                handle_clipboard_result(
-                    (unsigned char)s64_editor_copy(&editor, &clipboard),
-                    "Nothing selected"
-                );
+                s64_ui_message(s64_editor_copy(&editor, &clipboard) ? "Copied" : "Nothing selected");
                 continue;
             case S64_INPUT_CUT:
                 handle_clipboard_result(
@@ -958,12 +995,9 @@ int main(void)
                 );
                 continue;
             case S64_INPUT_PASTE:
-                handle_clipboard_result(
-                    (unsigned char)s64_editor_paste(&editor, &clipboard),
-                    clipboard.length == 0u ? "Clipboard empty" : "Paste failed or too large"
-                );
+                if (s64_editor_paste(&editor, &clipboard)) break;
+                handle_clipboard_result(0u, clipboard.length == 0u ? "Clipboard empty" : "Paste failed or too large");
                 continue;
-
             case S64_INPUT_NEW:
                 new_document();
                 continue;
@@ -1000,7 +1034,7 @@ int main(void)
             case S64_INPUT_REDO:
                 if (!(input.type == S64_INPUT_UNDO
                     ? s64_editor_undo(&editor) : s64_editor_redo(&editor))) {
-                    s64_ui_render(&editor);
+                    redraw_editor();
                     s64_ui_message(input.type == S64_INPUT_UNDO
                         ? "Undo unavailable or failed" : "Redo unavailable or failed");
                     continue;
@@ -1008,7 +1042,7 @@ int main(void)
                 if (!editor.dirty) {
                     S64LocalResult cleanup = clear_recovery_snapshot();
                     if (cleanup != S64_LOCAL_OK) {
-                        s64_ui_render(&editor);
+                        redraw_editor();
                         show_local_result(cleanup);
                         continue;
                     }
@@ -1048,12 +1082,14 @@ int main(void)
                 continue;
         }
 
-        if (cursor_only
+        if (editor.local_edit) {
+            s64_ui_render_edit(&editor);
+        } else if (cursor_only
             && !editor.mark_mode
             && !s64_editor_has_selection(&editor)) {
             s64_ui_render_cursor(&editor);
         } else {
-            s64_ui_render(&editor);
+            redraw_editor();
         }
     }
 

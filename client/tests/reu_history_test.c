@@ -31,8 +31,8 @@ uint8_t s64_reu_store(
     uint16_t length
 )
 {
-    if (fail_payload_store && bank == 0u && address >= S64_BUFFER_CAPACITY) {
-        fail_payload_store = 0u;
+    if (fail_payload_store && bank == 0u && address >= S64_BUFFER_CAPACITY
+        && --fail_payload_store == 0u) {
         return 0u;
     }
     if (bank == 1u) {
@@ -103,6 +103,8 @@ static void break_typing_transaction(S64Editor* editor)
 int main(void)
 {
     S64Editor editor;
+    S64Clipboard clipboard;
+    char swap_fixture[193];
     unsigned int i;
 
     memset(fake_reu, 0, sizeof(fake_reu));
@@ -235,6 +237,31 @@ int main(void)
     require(!s64_editor_undo(&editor), "failed swap changes line structure");
     require(editor.line == 2u && editor.column == 1u, "failed swap invalidates cached position");
     require(!editor.selection_valid && !editor.mark_mode, "failed swap clears stale selection");
+
+    s64_editor_init(&editor);
+    memset(swap_fixture, 'a', sizeof(swap_fixture) - 1u);
+    swap_fixture[sizeof(swap_fixture) - 1u] = '\0';
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)swap_fixture,
+        sizeof(swap_fixture) - 1u), "multi-block undo fixture");
+    s64_editor_document_loaded(&editor);
+    s64_clipboard_init(&clipboard);
+    memset(swap_fixture, 'b', sizeof(swap_fixture) - 1u);
+    clipboard.length = sizeof(swap_fixture) - 1u;
+    require(s64_clipboard_write(&clipboard, 0u, (const unsigned char*)swap_fixture,
+        clipboard.length), "seed multi-block replacement");
+    s64_editor_select_all(&editor);
+    require(s64_editor_paste(&editor, &clipboard), "multi-block undo replacement");
+    s64_editor_mark_saved(&editor);
+    fail_payload_store = 2u;
+    require(!s64_editor_undo(&editor), "undo fails writing the second history block");
+    memset(swap_fixture, 'a', 128u);
+    require_text(&editor, swap_fixture, "partial undo preserves untouched suffix");
+    require(editor.dirty && !s64_editor_undo(&editor) && !s64_editor_redo(&editor),
+        "partial undo keeps unsaved text and drops stale history");
+    s64_editor_select_all(&editor);
+    require(s64_editor_insert(&editor, 'x') && s64_editor_undo(&editor),
+        "editing and a fresh undo work after a partial undo failure");
+    require_text(&editor, swap_fixture, "fresh undo restores the exact recovery text");
 
     s64_editor_init(&editor);
     require(!s64_editor_undo(&editor) && !s64_editor_redo(&editor), "empty history is unavailable");

@@ -52,7 +52,6 @@ static void append_text(const char* text, unsigned char detail)
 int main(void)
 {
     unsigned char i;
-    unsigned char previous_row;
     unsigned int previous_cursor;
     unsigned int screen_position;
 
@@ -89,34 +88,23 @@ int main(void)
     }
     s64_ui_render_cursor(&editor);
 
-    previous_row = editor.view_cursor_row;
     if (!s64_editor_insert(&editor, '9')) {
         fail(3u);
     }
     s64_ui_message("Typing after message");
-    s64_ui_render_edit(
-        &editor,
-        (unsigned char)(S64_UI_EDIT_CHARACTER | previous_row)
-    );
+    s64_ui_render_edit(&editor);
     checkpoint(0x20u);
 
-    previous_row = editor.view_cursor_row;
     if (!s64_editor_newline(&editor)) {
         fail(4u);
     }
-    s64_ui_render_edit(&editor, previous_row);
+    s64_ui_render_edit(&editor);
     checkpoint(0x30u);
 
-    previous_row = editor.view_cursor_row;
     if (!s64_editor_backspace(&editor)) {
         fail(5u);
     }
-    s64_ui_render_edit(
-        &editor,
-        previous_row < editor.view_cursor_row
-            ? previous_row
-            : editor.view_cursor_row
-    );
+    s64_ui_render_edit(&editor);
     checkpoint(0x40u);
 
     /* A modal Help screen must not survive below a short source document. */

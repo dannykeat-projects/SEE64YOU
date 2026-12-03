@@ -59,6 +59,9 @@ typedef struct {
 void s64_input_init(void);
 void s64_input_shutdown(void);
 unsigned char s64_input_read(S64InputEvent* event, unsigned char idle_jiffies);
+#ifdef S64_INDEPENDENT_EDITOR
+unsigned char s64_input_defer_redraw(unsigned char pending);
+#endif
 void s64_input_sync_repeat(void);
 void s64_input_restore_repeat(void);
 

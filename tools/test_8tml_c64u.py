@@ -529,7 +529,9 @@ def main():
             mark("shipping-editor-clean-exit-requires-yes-N-and-STOP-cancel")
             launch("SEE64YOU.PRG", "FILE EDIT SEARCH FORMAT")
             keys(native("Hardware 8TML.") + b"\r")
-            wait("HARDWARE 8TML.", "editor-clipboard-source")
+            first_input = wait("Ln 00006 Col 00001", "editor-clipboard-source").splitlines()
+            assert first_input[1].strip() == "---" and first_input[5].strip() == "HARDWARE 8TML."
+            mark("shipping-editor-first-body-line-preserves-header-and-cursor-position")
             # Native function keys exercise the shipped input/UI path. Keep the
             # expected source unchanged so the later disk comparison detects ghosts.
             keys(b"\x91\x85" + b"\x1d" * 8 + b"\x86")
@@ -561,9 +563,20 @@ def main():
                                for path in ftp.nlst(folder)), "Unexpected background autosave"
                 time.sleep(1)
             mark("shipping-editor-no-background-autosave-after-35-seconds")
+            keys(b"\x11")  # Cursor down to the empty second body line.
+            wait("Ln 00006 Col 00001", "editor-queued-input-start")
+            queued_lines = [f"Queue item {index:02d} reaches the next wrapped row."
+                            for index in range(1, 18)]
+            keys(b"".join(native(line) + b"\r" for line in queued_lines))
+            # Share one FIFO load among ordinary text, Delete and Return.
+            keys(native("DONE?") + b"\x14\r")
+            queued_screen = wait("Ln 00024 Col 00001", "editor-queued-input-complete")
+            assert any(line.strip() == "DONE" for line in queued_screen.splitlines())
+            queued_source = ("\n".join(queued_lines) + "\nDONE\n").encode("ascii")
             save_exit("T8EDIT")
             saved = fetch(docs_dir + "/T8EDIT.8tml")
-            assert saved == EMPTY + b"Hardware 8TML.\n", repr(saved)
+            assert saved == EMPTY + b"Hardware 8TML.\n" + queued_source, repr(saved)
+            mark("shipping-editor-queued-typing-wrap-scroll-delete-return-exact-source")
             (out / "editor-created.8tml").write_bytes(saved)
             mark("shipping-editor-create-body-save-basename-exact-source")
             put(folder + "/SEE64YOU.REC", saved)
@@ -573,7 +586,7 @@ def main():
             keys(b"\x11" * 4 + native("Updated "))
             save_exit("T8EDIT2")
             resaved = fetch(docs_dir + "/T8EDIT2.8tml")
-            assert resaved == EMPTY + b"Updated Hardware 8TML.\n", repr(resaved)
+            assert resaved == EMPTY + b"Updated Hardware 8TML.\n" + queued_source, repr(resaved)
             (out / "editor-recovered-edited.8tml").write_bytes(resaved)
             mark("shipping-editor-recovery-reopen-edit-save-exact-source")
         if args.multiformat and not args.storage_only:
