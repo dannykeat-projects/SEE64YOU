@@ -117,6 +117,19 @@ int s64_buffer_insert(S64Buffer* buffer, unsigned char value)
     return 1;
 }
 
+int s64_buffer_replace_with_byte(
+    S64Buffer* buffer, unsigned int start, unsigned int end, unsigned char value
+)
+{
+    if (start >= end || end > s64_buffer_length(buffer)
+        || !s64_buffer_move_cursor(buffer, start)) {
+        return 0;
+    }
+    buffer->gap_end += end - start;
+    buffer->data[buffer->gap_start++] = value;
+    return 1;
+}
+
 int s64_buffer_append(S64Buffer* buffer, const unsigned char* data, unsigned int length)
 {
     if (buffer == 0 || (length != 0u && data == 0)

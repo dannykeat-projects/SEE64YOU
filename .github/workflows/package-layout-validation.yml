@@ -16,16 +16,17 @@ permissions:
 
 jobs:
   package:
-    runs-on: ubuntu-latest
+    if: github.event.repository.private && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, linux, x64, terra64]
     timeout-minutes: 15
     steps:
       - name: Check out exact PR source
         uses: actions/checkout@v4
 
-      - name: Install C64 compiler
+      - name: Verify the preinstalled toolchain
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq cc65
+          command -v cl65 ca65 cc php python3 make
+          cl65 --version
 
       - name: Run manifest and release-inventory regressions
         run: |

@@ -660,18 +660,17 @@ void s64_editor_recalculate_position(S64Editor* editor)
     }
 #endif
 
-    while (position > cursor) {
-        --position;
-        value = s64_buffer_char_at(&editor->buffer, position);
-        if (value == '\n') {
-            if (line > 1u) {
-                --line;
+    if (position > cursor) {
+        if (position - cursor < column) {
+            column -= position - cursor;
+        } else {
+            while (position > cursor) {
+                --position;
+                if (s64_buffer_char_at(&editor->buffer, position) == '\n' && line > 1u) {
+                    --line;
+                }
             }
-            column = position
-                - s64_editor_internal_line_start(&editor->buffer, position)
-                + 1u;
-        } else if (column > 1u) {
-            --column;
+            column = cursor - s64_editor_internal_line_start(&editor->buffer, cursor) + 1u;
         }
     }
 
@@ -749,6 +748,7 @@ void s64_editor_ensure_cursor_visible(S64Editor* editor)
                 ++row;
                 if (row >= VIEW_ROWS) {
                     editor->view_start = cursor_start;
+                    row = 0u;
                     break;
                 }
             }
@@ -815,16 +815,9 @@ static int editor_insert_value(
 
     captured = s64_editor_internal_history_begin(editor, start, end);
 
-    if (had_selection) {
-        delete_selection(editor);
-    }
-
-    if (!editor->insert_mode
-        && s64_buffer_cursor(&editor->buffer) < s64_buffer_length(&editor->buffer)) {
-        s64_buffer_delete(&editor->buffer);
-    }
-
-    if (!s64_buffer_insert(&editor->buffer, value)) {
+    if (!(start < end
+        ? s64_buffer_replace_with_byte(&editor->buffer, start, end, value)
+        : s64_buffer_insert(&editor->buffer, value))) {
         if (captured) {
             s64_history_reset(&editor->history);
         }
@@ -834,6 +827,9 @@ static int editor_insert_value(
     if (appended) {
         finish_appended_value(editor, value);
     } else {
+        if (had_selection) {
+            editor->position_cursor = POSITION_INVALID;
+        }
         finish_content_edit(editor);
     }
     s64_editor_internal_history_commit(
@@ -904,6 +900,9 @@ int s64_editor_delete_previous_word(S64Editor* editor)
     if (!s64_buffer_delete_range(&editor->buffer, start, cursor)) {
         if (captured) s64_history_reset(&editor->history);
         return 0;
+    }
+    if (cursor - start >= editor->column) {
+        editor->position_cursor = POSITION_INVALID;
     }
     finish_content_edit(editor);
     s64_editor_internal_history_commit(editor, 0u, 0u, captured);
@@ -1503,6 +1502,7 @@ int s64_editor_point(
 {
     unsigned int position;
     unsigned int end;
+    unsigned int row_start = 0u;
     unsigned int length = s64_buffer_length(&editor->buffer);
     unsigned char row;
 
@@ -1519,6 +1519,7 @@ int s64_editor_point(
             }
             position = next;
         }
+        row_start = position;
         end = wrapped_cursor_end(&editor->buffer, position);
         if (position + view_column < end) {
             position += view_column;
@@ -1556,15 +1557,14 @@ int s64_editor_point(
         editor->mark_mode = 0u;
     }
     s64_editor_internal_reset_preferred_column(editor);
-    /* Reuse the logical position for nearby drag moves. Keep the forward
-     * rescan for backward jumps that would walk many bytes or cross a line. */
-    if (position < editor->position_cursor
-        && (editor->position_cursor - position >= editor->column
-            || editor->position_cursor - position > VIEW_COLUMNS)) {
-        editor->position_cursor = POSITION_INVALID;
-    }
     s64_editor_recalculate_position(editor);
-    s64_editor_ensure_cursor_visible(editor);
+    if (editor->word_wrap) {
+        /* The pointer was already mapped through the displayed rows. */
+        editor->view_cursor_row = row;
+        editor->view_cursor_column = (unsigned char)(position - row_start);
+    } else {
+        s64_editor_ensure_cursor_visible(editor);
+    }
     return 1;
 }
 
@@ -1577,6 +1577,9 @@ void s64_editor_toggle_insert(S64Editor* editor)
 void s64_editor_toggle_word_wrap(S64Editor* editor)
 {
     editor->word_wrap = editor->word_wrap ? 0u : 1u;
+    if (!editor->word_wrap) {
+        editor->view_start = s64_editor_internal_line_start(&editor->buffer, editor->view_start);
+    }
     editor->view_column = 0u;
     s64_editor_ensure_cursor_visible(editor);
 }

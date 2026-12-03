@@ -9,7 +9,9 @@
 #define S64_REU_WINDOW_SIZE 64u
 
 static unsigned char reu_window[S64_REU_WINDOW_SIZE];
+#ifndef S64_INDEPENDENT_PUBLISHER
 static unsigned char reu_insert_value;
+#endif
 static const S64Buffer* reu_window_owner;
 static unsigned int reu_window_start;
 static unsigned char reu_window_length;
@@ -46,6 +48,9 @@ static unsigned int physical_position(
     );
 }
 
+#ifndef S64_INDEPENDENT_PUBLISHER
+/* The independent Publisher fills the buffer with append and reads it back.
+ * It never moves the physical gap. */
 static int move_gap(S64Buffer* buffer, unsigned int position)
 {
     unsigned int distance;
@@ -111,6 +116,7 @@ static int move_gap(S64Buffer* buffer, unsigned int position)
 
     return 1;
 }
+#endif
 
 static unsigned char load_window(
     const S64Buffer* buffer,
@@ -167,10 +173,12 @@ unsigned int s64_buffer_length(const S64Buffer* buffer)
     );
 }
 
+#ifndef S64_INDEPENDENT_PUBLISHER
 unsigned int s64_buffer_cursor(const S64Buffer* buffer)
 {
     return buffer->cursor;
 }
+#endif
 
 unsigned int s64_buffer_free(const S64Buffer* buffer)
 {
@@ -200,6 +208,7 @@ unsigned char s64_buffer_char_at(
     return reu_window[physical - reu_window_start];
 }
 
+#ifndef S64_INDEPENDENT_PUBLISHER
 unsigned int s64_buffer_read(
     const S64Buffer* buffer,
     unsigned int start,
@@ -296,6 +305,7 @@ unsigned int s64_buffer_find_byte(
 
     return length;
 }
+#endif
 
 int s64_buffer_move_cursor(S64Buffer* buffer, unsigned int position)
 {
@@ -307,6 +317,7 @@ int s64_buffer_move_cursor(S64Buffer* buffer, unsigned int position)
     return 1;
 }
 
+#ifndef S64_INDEPENDENT_PUBLISHER
 int s64_buffer_insert(S64Buffer* buffer, unsigned char value)
 {
     if (edit_read_error(buffer) || buffer->gap_start == buffer->gap_end) {
@@ -332,6 +343,7 @@ int s64_buffer_insert(S64Buffer* buffer, unsigned char value)
     ++buffer->cursor;
     return 1;
 }
+#endif
 
 /* The retained managed Publisher streams imports with single-byte insert.
  * Its linked object map has no callers of the Editor range mutations. */
@@ -362,6 +374,40 @@ int s64_buffer_insert_bytes(S64Buffer* buffer, const unsigned char* data, unsign
     if (buffer->gap_start != buffer->cursor && !move_gap(buffer, buffer->cursor)) return 0;
     return store_at_gap(buffer, data, length);
 }
+
+/* The shipping Editor calls replacement only from its MODEL overlay. */
+#if defined(__CC65__) && defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
+#pragma code-name (push, "MODEL_CODE")
+#endif
+int s64_buffer_replace_with_byte(
+    S64Buffer* buffer, unsigned int start, unsigned int end, unsigned char value
+)
+{
+    unsigned int destination;
+
+    if (s64_buffer_read_error(buffer) || start >= end || end > s64_buffer_length(buffer)) {
+        return 0;
+    }
+    if (end - start > 1u && buffer->gap_start != start && !move_gap(buffer, start)) {
+        return 0;
+    }
+    destination = physical_position(buffer, end - 1u);
+    invalidate_window(buffer);
+    reu_insert_value = value;
+    if (!s64_reu_store(S64_REU_DOCUMENT_BANK, (uint16_t)destination, &reu_insert_value, 1u)) {
+        return 0;
+    }
+
+    /* Keep the replacement as the first byte after the gap. Commit the range
+     * only after the write, so a failed store leaves the original span live. */
+    if (end - start > 1u) {
+        buffer->gap_end = destination;
+    }
+    buffer->cursor = start + 1u;
+    return 1;
+}
+#if defined(__CC65__) && defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
+#pragma code-name (pop)
 #endif
 
 int s64_buffer_backspace(S64Buffer* buffer)
@@ -379,7 +425,6 @@ int s64_buffer_backspace(S64Buffer* buffer)
     --buffer->cursor;
     return 1;
 }
-
 int s64_buffer_delete(S64Buffer* buffer)
 {
     if (edit_read_error(buffer) || buffer->cursor >= s64_buffer_length(buffer)) {
@@ -421,4 +466,5 @@ int s64_buffer_delete_range(
     buffer->cursor = start;
     return 1;
 }
+#endif
 #endif

@@ -112,6 +112,26 @@ int main(void) {
         s64_ui_render(&editor);
         checkpoint(50u+n);
     }
+    fixture(1024u);
+    s64_editor_toggle_word_wrap(&editor);
+    require(s64_editor_go_to_line(&editor,24u),28);
+    require(editor.view_cursor_row==0u && editor.view_start==920u,29);
+    s64_editor_toggle_word_wrap(&editor);
+    require(s64_editor_go_to_line(&editor,1u),30);
+    require(s64_editor_point(&editor,1u,10u,0u)
+        && s64_editor_point(&editor,0u,5u,1u),31);
+    require(editor.line==1u && editor.column==6u
+        && editor.view_cursor_row==0u && editor.view_cursor_column==5u
+        && s64_editor_selection_start(&editor)==5u
+        && s64_editor_selection_end(&editor)==50u,32);
+    s64_editor_clear_selection(&editor);
+    s64_editor_toggle_insert(&editor);
+    require(s64_editor_insert(&editor,'!')
+        && s64_buffer_length(&editor.buffer)==length
+        && s64_buffer_char_at(&editor.buffer,5u)=='!',33);
+    require(s64_editor_undo(&editor),34);
+    exact(35);
+    checkpoint(67u);
     fixture(64u);
     checkpoint(60u);
     require(!s64_ui_prompt_text("FIND:",prompt,sizeof(prompt)),16);

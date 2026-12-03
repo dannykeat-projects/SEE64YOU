@@ -83,11 +83,12 @@ int main(void)
         "insert_midpoint", "backspace_midpoint", "move_right_midpoint",
         "end_of_line_midpoint", "goto_last_line", "copy_all",
         "paste_64_midpoint", "undo_insert_midpoint", "paste_256_midpoint",
-        "undo_paste_256_midpoint", "paste_1024_midpoint", "save_preflight_and_write"
+        "undo_paste_256_midpoint", "paste_1024_midpoint", "save_preflight_and_write",
+        "point_one_row_back", "overwrite_midpoint"
     };
     unsigned int n, lines, operation;
     for (n = 0; n < 3u; ++n) for (lines = 0; lines < 2u; ++lines)
-    for (operation = 0; operation < 12u; ++operation) {
+    for (operation = 0; operation < sizeof(names) / sizeof(names[0]); ++operation) {
         unsigned int size = sizes[n];
         unsigned int before;
         clock_t started;
@@ -115,6 +116,8 @@ int main(void)
             assert(s64_editor_insert(&editor, 'x'));
             s64_editor_mark_saved(&editor);
         }
+        if (operation == 12u) assert(editor.view_cursor_row > 0u);
+        if (operation == 13u) s64_editor_toggle_insert(&editor);
         before = s64_buffer_length(&editor.buffer);
         loads = stores = loaded = stored = 0;
         started = clock();
@@ -134,6 +137,11 @@ int main(void)
                 ok = s64_document_check_source(&document) == S64_DOCUMENT_OK
                     && s64_document_write_wire(&document, count_output, 0) == S64_DOCUMENT_OK;
                 break;
+            case 12:
+                ok = s64_editor_point(&editor, editor.view_cursor_row - 1u,
+                    editor.view_cursor_column, 0u);
+                break;
+            case 13: ok = s64_editor_insert(&editor, 'x'); break;
         }
         seconds = (double)(clock() - started) / CLOCKS_PER_SEC;
         assert(ok);
@@ -149,11 +157,19 @@ int main(void)
             assert(s64_buffer_length(&editor.buffer) == before + 1024u);
         }
         if (operation == 11u) assert(output_bytes == size);
+        if (operation == 12u)
+            assert(s64_buffer_cursor(&editor.buffer) == size / 2u - 40u);
+        if (operation == 13u) {
+            assert(s64_buffer_length(&editor.buffer) == before);
+            assert(s64_buffer_cursor(&editor.buffer) == size / 2u + 1u);
+        }
         printf("%u,%s,%s,%lu,%lu,%lu,%lu,%.9f\n", size,
             lines ? "lines_40_columns" : "single_long_line", names[operation],
             loads, stores, loaded, stored, seconds);
         if (operation == 10u)
             assert(!s64_editor_undo(&editor)); /* Existing history payload limit. */
+        if (operation == 13u)
+            assert(s64_buffer_char_at(&editor.buffer, size / 2u) == 'x');
     }
     return 0;
 }
@@ -194,7 +210,7 @@ def main():
                          reu_load_calls=int(loads), reu_store_calls=int(stores),
                          reu_loaded_bytes=int(loaded), reu_stored_bytes=int(stored),
                          host_cpu_seconds=float(seconds)))
-    assert len(rows) == 72
+    assert len(rows) == 84
     report = {"measurement": "host REU I/O counters; not latency or C64 cycles",
               "scope": "production direct Editor functions; excludes shipping overlay/UI",
               "fixture": "midpoint cursor, gap at EOF, word wrap on; setup and position caches excluded",

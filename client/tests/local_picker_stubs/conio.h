@@ -7,5 +7,6 @@ void clrscr(void);
 void cputs(const char* text);
 void cputc(char c);
 void gotoxy(unsigned char x, unsigned char y);
+unsigned char wherex(void);
 void revers(unsigned char enabled);
 #endif

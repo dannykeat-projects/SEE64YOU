@@ -40,6 +40,9 @@ unsigned int s64_buffer_read(const S64Buffer* buffer, unsigned int start, unsign
 unsigned int s64_buffer_find_byte(const S64Buffer* buffer, unsigned int start, unsigned char value);
 int s64_buffer_move_cursor(S64Buffer* buffer, unsigned int position);
 int s64_buffer_insert(S64Buffer* buffer, unsigned char value);
+int s64_buffer_replace_with_byte(
+    S64Buffer* buffer, unsigned int start, unsigned int end, unsigned char value
+);
 /* Stream loading only: append at an EOF cursor/gap, without moving existing text. */
 int s64_buffer_append(S64Buffer* buffer, const unsigned char* data, unsigned int length);
 #if defined(S64_REU_BUFFER) && !defined(S64_STORAGE_READ_ONLY)

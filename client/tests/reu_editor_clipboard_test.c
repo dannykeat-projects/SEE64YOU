@@ -182,6 +182,38 @@ int main(void)
     require(!s64_editor_cut(&editor, &clipboard), "failed copy refuses cut");
     require(clipboard.length == 0u && s64_buffer_length(&editor.buffer) == 7u,
         "failed cut retains source and exposes no partial clipboard");
+
+    s64_editor_init(&editor);
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)"abc", 3u),
+        "overwrite failure fixture");
+    require(s64_buffer_move_cursor(&editor.buffer, 1u), "position overwrite cursor");
+    s64_editor_document_loaded(&editor);
+    s64_editor_toggle_insert(&editor);
+    fail_document_store = 1u;
+    require(!s64_editor_insert(&editor, 'z'), "overwrite reports a failed document write");
+    require(!editor.dirty && s64_buffer_cursor(&editor.buffer) == 1u,
+        "failed overwrite preserves cursor and saved state");
+    require(s64_buffer_read(&editor.buffer, 0u, readback, sizeof(readback)) == 3u
+        && !memcmp(readback, "abc", 3u), "failed overwrite preserves source bytes");
+    require(s64_editor_insert(&editor, 'z'), "overwrite can be retried");
+    require(s64_buffer_read(&editor.buffer, 0u, readback, sizeof(readback)) == 3u
+        && !memcmp(readback, "azc", 3u), "successful overwrite replaces exactly one byte");
+    require(s64_editor_undo(&editor) && !editor.dirty, "overwrite undo restores saved state");
+
+    s64_editor_select_all(&editor);
+    fail_document_store = 1u;
+    require(!s64_editor_insert(&editor, 'z'), "selection replacement reports a failed write");
+    require(!editor.dirty && s64_editor_has_selection(&editor),
+        "failed selection replacement preserves selection and saved state");
+    require(s64_buffer_read(&editor.buffer, 0u, readback, sizeof(readback)) == 3u
+        && !memcmp(readback, "abc", 3u), "failed selection replacement preserves source bytes");
+    require(s64_editor_insert(&editor, 'z'), "selection replacement can be retried");
+    require(s64_buffer_read(&editor.buffer, 0u, readback, sizeof(readback)) == 1u
+        && readback[0] == 'z', "successful selection replacement leaves the new byte");
+    require(s64_editor_undo(&editor) && s64_editor_has_selection(&editor),
+        "undo selection replacement restores the selection");
+    require(s64_buffer_read(&editor.buffer, 0u, readback, sizeof(readback)) == 3u
+        && !memcmp(readback, "abc", 3u), "undo selection replacement restores source bytes");
     puts("REU editor clipboard tests passed");
     return 0;
 }
