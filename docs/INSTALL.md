@@ -6,10 +6,11 @@ Use a Commodore 64 Ultimate with Ultimate-DOS and writable SD or USB storage. In
 
 ## Install or upgrade
 
-1. Back up existing documents, configuration and recovery files. Download the archive built for your mount. The SD build expects `/sd/` and the USB1 build expects `/USB1/`. Verify the downloaded archive against the release's `SHA256SUMS`. [Download releases](https://github.com/dannykeat-projects/SEE64YOU/releases)
-2. Copy the complete `SEE64YOU/` tree from that archive to the root of the selected volume. The four PRGs go directly under `SEE64YOU/`. The four BIN overlays and two MNF manifests go in `SEE64YOU/SYSTEM/`. Install all ten files from the same archive.
-3. Keep `SEE64YOU.CFG`, `8TML.KEY`, recovery snapshots and journals in the application folder. Ordinary source belongs in `SEE64YOU/docs/`. When upgrading from alpha.6 or earlier, copy your old source files there yourself and retain any `.tmp` and `.bak` files for recovery.
-4. Launch `SEE64YOU.PRG` from the Ultimate file browser. For a different USB mount name, build the full package with `make -B -C client STORAGE_ROOT=/YOURMOUNT/ independent-package`. The executable contains the mount path.
+1. Back up the existing `SEE64YOU/` folder before upgrading. Download the archive for your mount (`/sd/` for SD or `/USB1/` for USB1) and check the ZIP's hash against the `SHA256SUMS` file on the release page. [Download releases](https://github.com/dannykeat-projects/SEE64YOU/releases)
+2. Extract the archive and copy its `SEE64YOU/` tree to the root of the selected volume. On an upgrade, merge it into the existing folder and replace all ten packaged files together. Keep `SEE64YOU/docs/`, `SEE64YOU.CFG`, `8TML.KEY`, recovery snapshots and journals. If upgrading from alpha.6 or earlier, copy your old source files to `SEE64YOU/docs/` yourself and retain any `.tmp` and `.bak` files for recovery.
+3. Launch `SEE64YOU.PRG` from the Ultimate file browser.
+
+`BUILD.json` in the ZIP records the storage root and validation for that package. For a different mount name, build the full package with `make -B -C client STORAGE_ROOT=/YOURMOUNT/ independent-package` because the executable contains the mount path.
 
 On launch, SEE64YOU reports a pass for each verified prerequisite: Command Interface, Ultimate-DOS, 16 MB REU and writable storage. When all checks pass, it continues into the Editor without a setup prompt. If a check fails, the launcher displays the setting or storage path to check. Press **C= + RESTORE** to open the Ultimate menu, then **F2** for Settings. After applying a setting and returning to SEE64YOU, press **R** to recheck. If the firmware restarts the C64, launch `SEE64YOU.PRG` again. Use **X** to exit to BASIC.
 
