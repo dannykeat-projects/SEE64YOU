@@ -10,7 +10,12 @@
 #define TEST_REU_BANKS 2u
 #define TEST_REU_BANK_SIZE 65536u
 #define TEST_TEXT_LENGTH 1024u
-#define FIRST_PASTE_BLOCK 128u
+/* The fault occurs after the first clipboard block has been staged. */
+#ifdef S64_INDEPENDENT_EDITOR
+#define FIRST_PASTE_BLOCK (sizeof(s64_editor_scan))
+#else
+#define FIRST_PASTE_BLOCK 159u
+#endif
 
 static unsigned char fake_reu[TEST_REU_BANKS][TEST_REU_BANK_SIZE];
 static unsigned int fail_clipboard_read;
@@ -151,6 +156,25 @@ int main(void)
     require(s64_editor_cut(&editor, &clipboard), "cut >256 bytes to REU clipboard");
     require(s64_buffer_length(&editor.buffer) == 0u, "large cut clears document");
     require(clipboard.length == TEST_TEXT_LENGTH, "large cut preserves clipboard");
+
+    s64_editor_init(&editor);
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)"aZ", 2u),
+        "midpoint paste fixture");
+    require(s64_buffer_move_cursor(&editor.buffer, 1u), "jump away from EOF gap");
+    s64_editor_document_loaded(&editor);
+    fail_clipboard_read = 1u;
+    require(!s64_editor_paste(&editor, &clipboard) && !editor.dirty
+        && s64_buffer_length(&editor.buffer) == 2u
+        && s64_buffer_char_at(&editor.buffer, 0u) == 'a'
+        && s64_buffer_char_at(&editor.buffer, 1u) == 'Z',
+        "failed first clipboard read leaves midpoint text intact");
+    require(s64_editor_paste(&editor, &clipboard)
+        && s64_buffer_length(&editor.buffer) == TEST_TEXT_LENGTH + 2u
+        && s64_buffer_char_at(&editor.buffer, 0u) == 'a'
+        && s64_buffer_char_at(&editor.buffer, 1u) == fake_reu[1][0]
+        && s64_buffer_char_at(&editor.buffer, TEST_TEXT_LENGTH) == fake_reu[1][TEST_TEXT_LENGTH - 1u]
+        && s64_buffer_char_at(&editor.buffer, TEST_TEXT_LENGTH + 1u) == 'Z',
+        "midpoint paste preserves the staged clipboard and both sides of the gap");
 
     /* One-shot failures leave recoverable partial text, never a clean document. */
     s64_editor_init(&editor);

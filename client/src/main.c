@@ -525,6 +525,7 @@ static void prompt_replace(void)
     char choice[2];
     char message[40];
     unsigned int replaced = 0u;
+    S64ReplaceResult result;
 
     if (!s64_ui_prompt_text("Find: ", query, SEARCH_TEXT_CAPACITY)) {
         redraw_editor();
@@ -566,8 +567,12 @@ static void prompt_replace(void)
     }
 
     if (choice[0] == 'A' || choice[0] == 'a') {
-        if (!s64_editor_replace_all(&editor, query, replacement, &replaced)) {
-            s64_ui_message("Replacement too large");
+        result = s64_editor_replace_all(&editor, query, replacement, &replaced);
+        if (result != S64_REPLACE_OK) {
+            if (result == S64_REPLACE_INTERRUPTED && !s64_buffer_read_error(&editor.buffer))
+                redraw_editor();
+            s64_ui_message(result == S64_REPLACE_INTERRUPTED
+                ? "Replace interrupted; check text" : "Replacement too large");
             return;
         }
 
@@ -617,9 +622,14 @@ static S64InputType run_menu(unsigned char initial_group)
     unsigned char item = 0u;
     unsigned char count;
     unsigned char clicked;
+    unsigned char previous_group = S64_MENU_NONE;
 
     for (;;) {
-        redraw_editor();
+        if (group != previous_group) {
+            redraw_editor();
+            s64_ui_begin_overlay();
+            previous_group = group;
+        }
         s64_menu_render(group, item);
         (void)s64_input_read(&menu_input, 0u);
 
@@ -851,7 +861,7 @@ int main(void)
 
         if (document.kind != S64_DOCUMENT_KIND_8TML
             && input.type >= S64_INPUT_FORMAT_BOLD
-            && input.type <= S64_INPUT_FORMAT_LINK) {
+            && input.type <= S64_INPUT_FORMAT_HEADING) {
             s64_ui_message("8TML formatting only");
             continue;
         }
@@ -1070,6 +1080,12 @@ int main(void)
             case S64_INPUT_FORMAT_LINK:
                 prompt_link();
                 continue;
+            case S64_INPUT_FORMAT_HEADING:
+                if (!s64_editor_format_heading(&editor, 1u)) {
+                    s64_ui_message("Cannot format heading");
+                    continue;
+                }
+                break;
             case S64_INPUT_EXIT:
                 if (!confirm_exit()) {
                     continue;

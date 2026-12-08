@@ -8,21 +8,26 @@
 #include "storage/local.h"
 #ifdef S64_REU_BUFFER
 #include "platform/reu.h"
-static uint8_t reu[S64_BUFFER_CAPACITY];
+static uint8_t reu[2][S64_BUFFER_CAPACITY];
 static unsigned int load_calls, fail_load;
 uint8_t s64_reu_store(uint8_t bank, uint16_t address, const void* data, uint16_t length)
 {
-    (void)bank; memcpy(reu + address, data, length); return 1u;
+    memcpy(reu[bank == S64_REU_DOCUMENT_ALTERNATE_BANK] + address, data, length);
+    return 1u;
 }
 uint8_t s64_reu_load(uint8_t bank, uint16_t address, void* data, uint16_t length)
 {
-    (void)bank;
     if (++load_calls == fail_load) return 0u;
-    memcpy(data, reu + address, length); return 1u;
+    memcpy(data, reu[bank == S64_REU_DOCUMENT_ALTERNATE_BANK] + address, length);
+    return 1u;
 }
 #endif
 
+#if defined(S64_REU_BUFFER) && defined(S64_INDEPENDENT_EDITOR)
+#define FILE_CAPACITY (S64_BUFFER_CAPACITY + 1u)
+#else
 #define FILE_CAPACITY 10000u
+#endif
 
 static unsigned char file_data[FILE_CAPACITY];
 static unsigned int file_length;
@@ -42,6 +47,9 @@ static unsigned char fail_cleanup;
 static unsigned char open_mode;
 static unsigned int read_offset;
 static unsigned int close_count;
+static unsigned int write_open_count;
+static unsigned int write_count;
+static unsigned char fail_open_write;
 static unsigned char fail_close;
 static unsigned char fail_write;
 static unsigned char fail_rename;
@@ -143,6 +151,12 @@ static S64UciResult mock_execute(
             open_mode = 1u;
             read_offset = 0u;
         } else {
+            ++write_open_count;
+            if (fail_open_write) {
+                fail_open_write = 0u;
+                reply_status(reply, "74,DRIVE NOT READY");
+                return S64_UCI_OK;
+            }
             copy_part(temporary_name, sizeof(temporary_name), &parts[1]);
             temporary_length = 0u;
             temporary_exists = 1u;
@@ -172,6 +186,8 @@ static S64UciResult mock_execute(
 
     if (opcode == 0x05u) {
         require(open_mode == 2u && part_count == 2u, "write temp is open");
+        require(parts[1].length <= S64_DOS_WRITE_CHUNK, "bounded DOS write");
+        ++write_count;
         if (fail_write && --fail_write == 0u) {
             reply_status(reply, "87,ACCESS DENIED");
             return S64_UCI_OK;
@@ -291,12 +307,15 @@ static void prepare_empty_source(S64Buffer* body)
 #endif
 }
 
+#define BODY_LINE "01234567890123456789012345678901234567890123456789012345678901234567890123456789\n"
+#define SOURCE_BODY BODY_LINE BODY_LINE BODY_LINE BODY_LINE BODY_LINE BODY_LINE BODY_LINE
+
 int main(void)
 {
     static const char empty[] = "---\n8tml: 1\ntitle: Untitled\n---\n";
     static const char source[] =
         "---\n8tml: 1\n# preserve me\ntitle: Original\nX-future:  mixed : value  \n"
-        "style: custom.8ss\n---\n<unknown>Literal</unknown>\n:::future data\nopaque\n:::\n";
+        "style: custom.8ss\n---\n<unknown>Literal</unknown>\n:::future data\nopaque\n:::\n" SOURCE_BODY;
     S64Dos dos;
     S64Buffer body;
     S64Document document;
@@ -345,7 +364,12 @@ int main(void)
         "missing source reports IO error");
     require(!s64_local_document_replaced(&local), "missing source does not replace document");
     require_body(&body, source, "missing source preserves complete document");
+    write_count = 0u;
     require(s64_local_save(&local) == S64_LOCAL_OK, "unchanged source saves");
+#ifdef S64_INDEPENDENT_EDITOR
+    require(write_count == (strlen(source) + S64_DOS_WRITE_CHUNK - 1u) / S64_DOS_WRITE_CHUNK,
+        "coalesced Save writes full DOS blocks and one final tail");
+#endif
     require(file_length == strlen(source) && memcmp(file_data, source, file_length) == 0,
         "save does not reconstruct metadata or markup");
     require(s64_buffer_move_cursor(&body, s64_buffer_length(&body)), "move to source end");
@@ -354,7 +378,7 @@ int main(void)
     require(s64_local_open(&local, "source.8tml", 1u) == S64_LOCAL_OK, "edited source reopens");
     require_body(&body,
         "---\n8tml: 1\n# preserve me\ntitle: Original\nX-future:  mixed : value  \n"
-        "style: custom.8ss\n---\n<unknown>Literal</unknown>\n:::future data\nopaque\n:::\nEdited body\n",
+        "style: custom.8ss\n---\n<unknown>Literal</unknown>\n:::future data\nopaque\n:::\n" SOURCE_BODY "Edited body\n",
         "edit and reopen preserves all original source");
     saved_length = file_length;
     saved_checksum = file_checksum();
@@ -380,6 +404,10 @@ int main(void)
         && file_exists && file_checksum() == saved_checksum,
         "existing recoverable temp and original stay byte exact");
     temporary_exists = 0u;
+    fail_open_write = 1u;
+    require(s64_local_save(&local) == S64_LOCAL_IO_ERROR && !fail_open_write
+        && !temporary_exists && !open_mode && file_checksum() == saved_checksum,
+        "temporary open failure preserves the original and leaves no handle");
     fail_write = 2u;
     require(s64_local_save_as(&local, "source.8tml", 1u) == S64_LOCAL_IO_ERROR,
         "mid-write replacement failure reported");
@@ -464,8 +492,14 @@ int main(void)
     set_file("invalid.8tml", "---\n8tml: 2\n---\nwrong version\n");
     require(s64_local_open(&local, "invalid.8tml", 1u) == S64_LOCAL_INVALID_DOCUMENT,
         "invalid source rejected");
+#if defined(S64_REU_BUFFER) && defined(S64_INDEPENDENT_EDITOR)
+    require(!s64_local_document_replaced(&local) && !strcmp(local.filename, temporary_name)
+        && s64_buffer_length(&body) == saved_length + 8u,
+        "invalid streamed source preserves the open recovery copy");
+#else
     require(s64_local_document_replaced(&local) && !s64_local_has_filename(&local),
         "invalid streamed source clears identity");
+#endif
     require(s64_local_new(&local, 1u) == S64_LOCAL_OK, "new source succeeds");
     prepare_empty_source(&body);
     require_body(&body, empty, "new source restores canonical header");
@@ -540,7 +574,7 @@ int main(void)
     require(s64_local_save(&local) == S64_LOCAL_OK, "fault sweep baseline saves");
     save_loads = load_calls;
     saved_checksum = file_checksum(); saved_length = file_length;
-    require(save_loads > 4u, "save sweep covers both writer invocations");
+    require(save_loads > 4u, "save sweep covers validation and serialization");
     for (failure = 1u; failure <= save_loads; ++failure) {
         require(s64_local_open(&local, "/sd/SEE64YOU/path.8tml", 1u) == S64_LOCAL_OK,
             "restore disk source before fault");
@@ -569,8 +603,40 @@ int main(void)
         && document.kind == S64_DOCUMENT_KIND_TEXT, "markdown suffix is plain text");
     require(s64_local_save(&local) == S64_LOCAL_OK
         && !strcmp(file_name, "README.md"), "plain text retains explicit extension");
+#if defined(S64_REU_BUFFER) && defined(S64_INDEPENDENT_EDITOR)
+    {
+        unsigned char previous[32];
+        unsigned char after[32];
+        unsigned int length = s64_buffer_length(&body);
+        unsigned char bank = s64_buffer_document_bank;
+        require(s64_buffer_move_cursor(&body, 4u) && s64_buffer_insert(&body, '!')
+            && s64_buffer_move_cursor(&body, 2u), "stage Open with edits and a split gap");
+        ++length;
+        require(s64_buffer_read(&body, 0u, previous, sizeof(previous)) == length,
+            "capture edited source");
+        for (failure = 0u; failure < 3u; ++failure) {
+            if (failure == 0u) set_file("invalid.8tml", "Missing header\n");
+            if (failure == 1u) {
+                set_file("invalid.8tml", "---\n8tml: 1\n---\nnew body\n");
+                fail_close = 1u;
+            }
+            if (failure == 2u) {
+                memset(file_data, 'x', sizeof(file_data));
+                file_length = sizeof(file_data);
+            }
+            require(s64_local_open(&local, "invalid.8tml", 1u) != S64_LOCAL_OK
+                && !s64_local_document_replaced(&local) && !open_mode,
+                "failed Open closes its input without replacing the editor document");
+            require(!strcmp(local.filename, "README.md") && document.kind == S64_DOCUMENT_KIND_TEXT
+                && s64_buffer_cursor(&body) == 2u && s64_buffer_document_bank == bank
+                && s64_buffer_read(&body, 0u, after, sizeof(after)) == length
+                && memcmp(after, previous, length) == 0, "failed Open preserves text, filename, type and cursor");
+        }
+    }
+#endif
+    write_open_count = 0u;
     require(s64_local_save_as(&local, "bad.8tml", 0u) == S64_LOCAL_INVALID_DOCUMENT
-        && document.kind == S64_DOCUMENT_KIND_TEXT && !temporary_exists,
+        && document.kind == S64_DOCUMENT_KIND_TEXT && !temporary_exists && !write_open_count,
         "invalid 8TML rename refuses writes and retains kind");
     set_file("settings.ini", "options=1\n");
     require(s64_local_open(&local, "settings.ini", 1u) == S64_LOCAL_OK

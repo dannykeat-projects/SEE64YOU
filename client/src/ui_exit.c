@@ -1,8 +1,7 @@
 #include <conio.h>
 #include "ui.h"
 
-/* The managed build puts this blocking prompt in MODEL to preserve resident
- * headroom; FILE has no room for another prompt. Document actions stay resident. */
+/* Blocking exit and recovery prompts use an overlay to preserve resident space. */
 unsigned char s64_ui_prompt_exit(void)
 {
     unsigned char key;

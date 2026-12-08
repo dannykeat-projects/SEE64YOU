@@ -8,6 +8,7 @@ on:
       - 'tools/tests/package_8tml_release_test.py'
       - 'tools/tests/editor_overlay_fit_test.py'
       - 'tools/validate.sh'
+      - '.github/actions/setup-cc65/**'
       - '.github/workflows/package-layout-validation.yml'
   workflow_dispatch:
 
@@ -22,13 +23,7 @@ jobs:
       - name: Check out exact PR source
         uses: actions/checkout@v4
 
-      - name: Load cc65 on the GitHub-hosted runner
-        working-directory: ${{ runner.temp }}
-        run: |
-          apt-get download cc65
-          dpkg-deb -x cc65_*.deb cc65
-          echo "$RUNNER_TEMP/cc65/usr/bin" >> "$GITHUB_PATH"
-          echo "CC65_HOME=$RUNNER_TEMP/cc65/usr/share/cc65" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-cc65
 
       - name: Run manifest and release-inventory regressions
         run: |

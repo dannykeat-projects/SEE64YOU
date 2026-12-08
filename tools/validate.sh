@@ -91,8 +91,11 @@ echo "== Host exit prompt tests =="
 cc -std=c99 -Wall -Wextra -Werror -DCH_STOP=3 -Iclient/tests/launcher_stubs -Iclient/src \
     client/tests/ui_exit_test.c client/src/ui_exit.c -o "$TMP_BIN"
 "$TMP_BIN"
-cc -std=c99 -Wall -Wextra -Iclient/src client/tests/charset_test.c client/src/charset.c -o "$TMP_BIN"
-"$TMP_BIN"
+for charset_flag in '' '-DS64_NATIVE_PETSCII=1'; do
+    cc -std=c99 -Wall -Wextra ${charset_flag:+"$charset_flag"} -Iclient/src \
+        client/tests/charset_test.c client/src/charset.c -o "$TMP_BIN"
+    "$TMP_BIN"
+done
 
 echo "== Host native text prompt tests =="
 cc -std=c99 -Wall -Wextra -Werror -D__fastcall__= -ffunction-sections -fdata-sections \
@@ -109,17 +112,32 @@ cc -std=c99 -Wall -Wextra -DS64_REU_BUFFER=1 -Iclient/src \
     client/tests/reu_buffer_test.c client/src/buffer_reu.c -o "$TMP_BIN"
 "$TMP_BIN"
 
-echo "== Host REU editor clipboard tests =="
-cc -std=c99 -Wall -Wextra -DS64_REU_BUFFER=1 -Iclient/src \
-    client/tests/reu_editor_clipboard_test.c client/src/buffer_reu.c \
-    client/src/clipboard.c client/src/history_reu.c client/src/editor.c -o "$TMP_BIN"
-"$TMP_BIN"
-
 echo "== Host REU multi-level history tests =="
 cc -std=c99 -Wall -Wextra -DS64_REU_BUFFER=1 -Iclient/src \
     client/tests/reu_history_test.c client/src/buffer_reu.c \
     client/src/clipboard.c client/src/history_reu.c client/src/editor.c -o "$TMP_BIN"
 "$TMP_BIN"
+
+for editor_flag in '' '-DS64_INDEPENDENT_EDITOR=1'; do
+    echo "== Host REU editor clipboard tests ${editor_flag:-standard} =="
+    cc -std=c99 -Wall -Wextra -DS64_REU_BUFFER=1 ${editor_flag:+"$editor_flag"} -Iclient/src \
+        client/tests/reu_editor_clipboard_test.c client/src/buffer_reu.c \
+        client/src/clipboard.c client/src/history_reu.c client/src/editor.c -o "$TMP_BIN"
+    "$TMP_BIN"
+
+    echo "== Host REU editor view invariants ${editor_flag:-standard} =="
+    cc -std=c99 -Wall -Wextra -DS64_REU_BUFFER=1 ${editor_flag:+"$editor_flag"} -Iclient/src \
+        client/tests/editor_view_invariant_test.c client/src/buffer_reu.c \
+        client/src/clipboard.c client/src/history_reu.c client/src/editor.c -o "$TMP_BIN"
+    "$TMP_BIN"
+
+    echo "== Host REU editor format fault injection ${editor_flag:-standard} =="
+    cc -std=c99 -Wall -Wextra -DS64_REU_BUFFER=1 ${editor_flag:+"$editor_flag"} -Iclient/src \
+        client/tests/editor_format_fault_test.c client/src/buffer_reu.c \
+        client/src/clipboard.c client/src/history_reu.c client/src/editor.c \
+        client/src/editor_format.c client/src/charset.c -o "$TMP_BIN"
+    "$TMP_BIN"
+done
 
 echo "== Host persistent open preservation tests =="
 cc -std=c99 -Wall -Wextra -Werror -DS64_REU_BUFFER=1 -Iclient/src \

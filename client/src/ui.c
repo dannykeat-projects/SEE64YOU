@@ -10,6 +10,7 @@
 #define EDITOR_ROWS S64_WRAP_ROWS
 #define STATUS_ROW 24u
 #define SCREEN_RAM ((volatile unsigned char*)0x0400u)
+#define COLOUR_RAM ((volatile unsigned char*)0xd800u)
 
 
 void __fastcall__ s64_ui_status_line_fast(unsigned int value);
@@ -17,6 +18,8 @@ void __fastcall__ s64_ui_status_column_fast(unsigned int value);
 void s64_ui_status_dirty_fast(void);
 #ifdef __CC65__
 void __fastcall__ s64_ui_body_row_fast(const unsigned char* cells);
+unsigned char __fastcall__ s64_ui_next_bold(
+    const unsigned char* cells, unsigned char start, unsigned char limit);
 #endif
 
 static unsigned char http_ready;
@@ -36,9 +39,12 @@ static unsigned char scroll_requested;
 static unsigned int rendered_view_column;
 static unsigned char rendered_word_wrap;
 static unsigned char rendered_selection;
+static unsigned char status_message;
 static unsigned char row_chars[SCREEN_COLUMNS + 1u];
 static unsigned char row_selection_start;
 static unsigned char row_selection_end;
+unsigned char s64_ui_syntax_colours;
+static unsigned char paint_syntax;
 
 #if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
 #pragma code-name (push, "CODE")
@@ -56,6 +62,10 @@ static void hide_editor_cursor(void)
     }
 }
 
+#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
+#pragma code-name (pop)
+#endif
+
 static void show_editor_cursor(unsigned char col, unsigned char row)
 {
     gotoxy(col, row);
@@ -71,10 +81,6 @@ static unsigned char rendered_view_matches(const S64Editor* editor)
         && rendered_view_column == editor->view_column
         && rendered_word_wrap == editor->word_wrap;
 }
-
-#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
-#pragma code-name (pop)
-#endif
 
 /* UI runs in FILE, while the public selection getters run in MODEL. Read the
  * existing state here to avoid reloading both overlays for every redraw. */
@@ -207,6 +213,44 @@ static void flush_body_row(unsigned char row)
     cputs((const char*)&row_chars[col]);
 }
 
+/* Use only the visible source row. Colour cells independently of the screen
+ * codes, which carry the editor's reverse-video selection and cursor. */
+static void paint_markup(unsigned char row, unsigned char length, unsigned char starts_line)
+{
+    unsigned char next = 0u;
+    unsigned char start = 0xffu;
+    unsigned char col = 0u;
+
+    if (starts_line && row_chars[0] == '#') {
+        do { ++col; } while (col < length && row_chars[col] == '#');
+        if (col <= 6u && col < length && row_chars[col] == ' ') {
+            memset((void*)(COLOUR_RAM + (unsigned int)row * SCREEN_COLUMNS), COLOR_CYAN, length);
+            return;
+        }
+    } else if (starts_line && row_chars[0] == '-' && length >= 2u && row_chars[1] == ' ') {
+        COLOUR_RAM[(unsigned int)row * SCREEN_COLUMNS] = COLOR_GREEN;
+    }
+
+    if (length < 4u) return;
+    --length;
+    for (;;) {
+#ifdef __CC65__
+        next = s64_ui_next_bold(row_chars, next, length);
+#else
+        while (next < length && (row_chars[next] != '*' || row_chars[next + 1u] != '*')) ++next;
+#endif
+        if (next >= length) return;
+        if (start != 0xffu) {
+            memset((void*)(COLOUR_RAM + (unsigned int)row * SCREEN_COLUMNS + start),
+                COLOR_YELLOW, next - start + 2u);
+            start = 0xffu;
+        } else {
+            start = next;
+        }
+        next += 2u;
+    }
+}
+
 static void finish_body_rows(
     unsigned char rendered_rows,
     unsigned char previous_rows
@@ -272,6 +316,7 @@ static void render_status(const S64Editor* editor)
     }
 
     render_status_text((const char*)row_chars);
+    status_message = 0u;
     s64_ui_status_line_fast(editor->line);
     s64_ui_status_column_fast(editor->column);
 
@@ -285,18 +330,12 @@ static unsigned int render_line_end(
     return s64_buffer_find_byte(buffer, position, '\n');
 }
 
-#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
-#pragma code-name (push, "CODE")
-#endif
 static void remember_wrapped_rows(const S64Editor* editor, unsigned char rows)
 {
     scroll_rows_valid = !partial_char_edit && rows == EDITOR_ROWS;
     s64_wrap_cache_owner = !partial_char_edit && rows > S64_WRAP_RESUME_ROW ? editor : 0;
     s64_wrap_cache_length = s64_buffer_length(&editor->buffer);
 }
-#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
-#pragma code-name (pop)
-#endif
 
 static void render_body_wrapped(
     const S64Editor* editor,
@@ -315,6 +354,7 @@ static void render_body_wrapped(
     unsigned char row;
     unsigned char col;
     unsigned char line_break;
+    unsigned char starts_line = 0u;
     unsigned char previous_rows = body_rows;
     unsigned char rendered_rows = 0u;
 
@@ -323,12 +363,15 @@ static void render_body_wrapped(
     scroll_requested = scroll_requested && editor->view_start == s64_wrap_rows[1];
     if (scroll_requested) {
         /* Rows above the tail read at most one cell past their right edge.
-         * The append is beyond that lookahead, so shift only intact rows.
-         * Both rows already have the Editor's uniform body colour. */
+         * The append is beyond that lookahead, so shift only intact rows. */
         for (position = SCREEN_COLUMNS; position < S64_WRAP_ANCHOR * SCREEN_COLUMNS;
             position += SCREEN_COLUMNS) {
             memcpy((void*)(SCREEN_RAM + position),
                 (const void*)(SCREEN_RAM + position + SCREEN_COLUMNS), SCREEN_COLUMNS);
+            if (paint_syntax) {
+                memcpy((void*)(COLOUR_RAM + position),
+                    (const void*)(COLOUR_RAM + position + SCREEN_COLUMNS), SCREEN_COLUMNS);
+            }
         }
         s64_wrap_shift_rows();
     }
@@ -353,6 +396,11 @@ static void render_body_wrapped(
         row += rendered_rows;
     }
 
+    /* A resumed viewport can begin mid-line. Later rows already know
+     * whether the preceding row consumed a newline. */
+    if (paint_syntax) {
+        starts_line = !position || s64_buffer_char_at(&editor->buffer, position - 1u) == '\n';
+    }
     for (; row < STATUS_ROW; ++row) {
         s64_wrap_rows[row - EDITOR_FIRST_ROW] = position;
         row_selection_end = 0u;
@@ -379,8 +427,12 @@ static void render_body_wrapped(
         if (has_selection) {
             select_row_span(position, col, selection_start, selection_end);
         }
-        position += col + line_break;
         flush_body_row(row);
+        if (paint_syntax) {
+            paint_markup(row, col, starts_line);
+            starts_line = line_break;
+        }
+        position += col + line_break;
         if (partial_char_edit && editor->local_edit == S64_EDIT_REDRAW_ROW) {
             /* Rows after a short in-place edit still show the same text. */
             rendered_rows = previous_rows;
@@ -461,6 +513,7 @@ static void render_body_horizontal(
         }
 
         flush_body_row(row);
+        if (paint_syntax) paint_markup(row, (unsigned char)read_count, display == line);
         ++rendered_rows;
 
         if (end == length) {
@@ -536,6 +589,7 @@ void s64_ui_render(const S64Editor* editor)
 
     hide_editor_cursor();
     render_header();
+    paint_syntax = s64_ui_syntax_colours && current_kind == S64_DOCUMENT_KIND_8TML;
     render_body(editor, &next_cursor_col, &next_cursor_row);
     render_status(editor);
     cursor_position_valid = 1u;
@@ -547,9 +601,6 @@ void s64_ui_render(const S64Editor* editor)
     show_editor_cursor(next_cursor_col, next_cursor_row);
 }
 
-#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
-#pragma code-name (push, "CODE")
-#endif
 void s64_ui_render_edit(const S64Editor* editor)
 {
     partial_char_edit = 0u;
@@ -561,16 +612,21 @@ void s64_ui_render_edit(const S64Editor* editor)
 
 #if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
 /* Appending should leave the model overlay loaded for the next keystroke. */
+#pragma code-name (push, "CODE")
 #endif
 unsigned char s64_ui_render_append(const S64Editor* editor, unsigned char value)
 {
-    if (!cursor_position_valid) return 0u;
+    if (!cursor_position_valid || status_message) return 0u;
     if (editor->view_start != rendered_view_start) {
         scroll_requested = editor->word_wrap && rendered_word_wrap && scroll_rows_valid
             && !rendered_selection
             && s64_buffer_cursor(&editor->buffer) > s64_wrap_rows[S64_WRAP_ANCHOR] + SCREEN_COLUMNS + 1u;
         return 0u;
     }
+    if (paint_syntax && (value == '*' || (value == ' ' && cursor_col <= 6u)
+        || (cursor_col != 0u
+            && (COLOUR_RAM[(unsigned int)cursor_row * SCREEN_COLUMNS + cursor_col - 1u] & 15u)
+                == COLOR_CYAN))) return 0u;
 
     hide_editor_cursor();
     if (value != '\n') {
@@ -613,8 +669,12 @@ void s64_ui_render_cursor(const S64Editor* editor)
     }
 
     hide_editor_cursor();
-    s64_ui_status_line_fast(editor->line);
-    s64_ui_status_column_fast(editor->column);
+    if (status_message) {
+        render_status(editor);
+    } else {
+        s64_ui_status_line_fast(editor->line);
+        s64_ui_status_column_fast(editor->column);
+    }
     show_editor_cursor(col, row);
 }
 
@@ -654,6 +714,7 @@ void s64_ui_render_pointer(
 void s64_ui_message(const char* message)
 {
     render_status_text(message);
+    status_message = 1u;
     /* Append rendering prints at the conio cursor, so retain its body position. */
     if (cursor_position_valid) {
         gotoxy(cursor_col, cursor_row);
@@ -692,7 +753,7 @@ void s64_ui_show_help(void)
         "CBM+F1 New F3 Open F5 Save F7 Save As",
         "Ctrl+Left/Right = word movement",
         "Ctrl+Up/Down = page movement",
-        "Ctrl/CBM+Delete = forward delete",
+        "Ctrl+Del word / CBM+Del forward",
         "RUN/STOP = cancel or exit",
         "",
         "CBM+M OR JOYSTICK FIRE OPENS MENUS",

@@ -15,4 +15,8 @@ uint8_t s64_charset_petscii_to_ascii(uint8_t petscii, uint8_t* ascii);
 uint8_t s64_charset_native_to_ascii(uint8_t native, uint8_t* ascii);
 uint8_t s64_charset_ascii_to_native(uint8_t ascii, uint8_t* native);
 
+/* Convert source blocks in place. Wire text allows printable ASCII, TAB and LF. */
+uint8_t s64_charset_source_to_ascii(uint8_t* bytes, uint8_t count);
+uint8_t s64_charset_source_from_ascii(uint8_t* bytes, uint8_t count);
+
 #endif

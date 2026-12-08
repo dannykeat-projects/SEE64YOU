@@ -266,7 +266,12 @@ int main(void)
     CHECK(s64_local_save_as(&local, "T8RECOVER", 0u) == S64_LOCAL_OK, 20);
     CHECK(s64_local_save_as(&local, "../T8WRONG.8tml", 0u) == S64_LOCAL_INVALID_ARGUMENT, 21);
     CHECK(s64_local_open(&local, "T8BAD.8tml", 1u) == S64_LOCAL_INVALID_DOCUMENT, 22);
+#ifdef S64_INDEPENDENT_EDITOR
+    CHECK(!s64_local_document_replaced(&local)
+        && strcmp(local.filename, "T8RECOVER.8tml") == 0, 23);
+#else
     CHECK(!s64_local_has_filename(&local), 23);
+#endif
     CHECK(s64_local_new(&local, 1u) == S64_LOCAL_OK, 24);
     memset(boundary, 'x', S64_LOCAL_FILENAME_CAPACITY - sizeof(".8tml"));
     boundary[S64_LOCAL_FILENAME_CAPACITY - sizeof(".8tml")] = '\0';

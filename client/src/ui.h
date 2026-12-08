@@ -4,6 +4,7 @@
 #include "editor.h"
 #include "document.h"
 
+extern unsigned char s64_ui_syntax_colours;
 void s64_ui_init(const S64Document* document);
 S64DocumentKind s64_ui_select_document_kind(void);
 int s64_ui_parse_line_number(const char* text, unsigned int* line_number);

@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Measure production Editor REU I/O scaling on the host, not C64 latency.
 
-This is the host-counter fallback for a future VICE cycle diagnostic. It builds
-the actual editor/buffer/history/clipboard code with a simulated two-bank REU.
+This builds the production editor/buffer/history/clipboard code with a
+simulated two-bank REU.
 Counters exclude fixture preparation, UI, overlays, disk and network. Host CPU
 time is reported separately and is not a proxy for C64 responsiveness.
 """
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "client/build/editor-audit"
@@ -84,13 +86,16 @@ int main(void)
         "end_of_line_midpoint", "goto_last_line", "copy_all",
         "paste_64_midpoint", "undo_insert_midpoint", "paste_256_midpoint",
         "undo_paste_256_midpoint", "paste_1024_midpoint", "save_preflight_and_write",
-        "point_one_row_back", "overwrite_midpoint"
+        "point_one_row_back", "overwrite_midpoint", "move_up_midpoint",
+        "move_down_midpoint", "home_from_midpoint", "write_wire",
+        "find_missing", "replace_all_sparse", "undo_replace_128"
     };
     unsigned int n, lines, operation;
     for (n = 0; n < 3u; ++n) for (lines = 0; lines < 2u; ++lines)
     for (operation = 0; operation < sizeof(names) / sizeof(names[0]); ++operation) {
         unsigned int size = sizes[n];
         unsigned int before;
+        unsigned int expected_matches = 0u, replacements = 0u, i;
         clock_t started;
         double seconds;
         int ok = 1;
@@ -104,7 +109,7 @@ int main(void)
             assert(s64_editor_paste(&editor, &clipboard));
             s64_editor_mark_saved(&editor);
         }
-        if (operation == 11u) {
+        if (operation == 11u || operation == 17u) {
             static const char header[] = "---\n8tml: 1\n---\n";
             memcpy(memory[0], header, sizeof(header) - 1u);
             s64_buffer_init(&editor.buffer);
@@ -118,6 +123,22 @@ int main(void)
         }
         if (operation == 12u) assert(editor.view_cursor_row > 0u);
         if (operation == 13u) s64_editor_toggle_insert(&editor);
+        if (operation == 20u) {
+            char replacement[129];
+            memset(replacement, 'p', sizeof(replacement) - 1u);
+            replacement[sizeof(replacement) - 1u] = '\0';
+            editor.selection_anchor = size / 2u - 128u;
+            editor.selection_valid = 1u;
+            assert(s64_editor_replace_selection(&editor, replacement));
+        }
+        if (operation == 19u) {
+            for (i = 29u; i < size; i += 257u) {
+                if (memory[0][i] == '\n') continue;
+                memory[0][i] = 'X';
+                ++expected_matches;
+            }
+            (void)s64_buffer_find_byte(&editor.buffer, size, 0u);
+        }
         before = s64_buffer_length(&editor.buffer);
         loads = stores = loaded = stored = 0;
         started = clock();
@@ -133,7 +154,7 @@ int main(void)
             case 8: case 10: ok = s64_editor_paste(&editor, &clipboard); break;
             case 9: ok = s64_editor_undo(&editor); break;
             case 11:
-                /* Match local.c preflight plus serialization, excluding DOS. */
+                /* Measure a separate preflight for comparison with earlier builds. */
                 ok = s64_document_check_source(&document) == S64_DOCUMENT_OK
                     && s64_document_write_wire(&document, count_output, 0) == S64_DOCUMENT_OK;
                 break;
@@ -142,6 +163,13 @@ int main(void)
                     editor.view_cursor_column, 0u);
                 break;
             case 13: ok = s64_editor_insert(&editor, 'x'); break;
+            case 14: s64_editor_up(&editor); break;
+            case 15: s64_editor_down(&editor); break;
+            case 16: s64_editor_home(&editor); break;
+            case 17: ok = s64_document_write_wire(&document, count_output, 0) == S64_DOCUMENT_OK; break;
+            case 18: ok = !s64_editor_find_next(&editor, "missing", 1u); break;
+            case 19: ok = s64_editor_replace_all(&editor, "X", "YZ", &replacements) == S64_REPLACE_OK; break;
+            case 20: ok = s64_editor_undo(&editor); break;
         }
         seconds = (double)(clock() - started) / CLOCKS_PER_SEC;
         assert(ok);
@@ -156,13 +184,23 @@ int main(void)
         if (operation == 10u) {
             assert(s64_buffer_length(&editor.buffer) == before + 1024u);
         }
-        if (operation == 11u) assert(output_bytes == size);
+        if (operation == 11u || operation == 17u) assert(output_bytes == size);
         if (operation == 12u)
             assert(s64_buffer_cursor(&editor.buffer) == size / 2u - 40u);
         if (operation == 13u) {
             assert(s64_buffer_length(&editor.buffer) == before);
             assert(s64_buffer_cursor(&editor.buffer) == size / 2u + 1u);
         }
+        if (operation == 14u) assert(s64_buffer_cursor(&editor.buffer) == size / 2u - 40u);
+        if (operation == 15u) assert(s64_buffer_cursor(&editor.buffer) == size / 2u + 40u);
+        if (operation == 16u) assert(s64_buffer_cursor(&editor.buffer)
+            == (lines ? size / 2u - size / 2u % 40u : 0u));
+        if (operation == 18u) assert(s64_buffer_cursor(&editor.buffer) == size / 2u);
+        if (operation == 19u) {
+            assert(replacements == expected_matches);
+            assert(s64_buffer_length(&editor.buffer) == size + expected_matches);
+        }
+        if (operation == 20u) assert(s64_buffer_length(&editor.buffer) == before);
         printf("%u,%s,%s,%lu,%lu,%lu,%lu,%.9f\n", size,
             lines ? "lines_40_columns" : "single_long_line", names[operation],
             loads, stores, loaded, stored, seconds);
@@ -181,28 +219,37 @@ def main():
     parser.add_argument("--cc", default="cc", help="Host C compiler")
     parser.add_argument("--output", type=Path, default=BUILD / "editor-io-scaling.json")
     args = parser.parse_args()
-    BUILD.mkdir(parents=True, exist_ok=True)
-    source = BUILD / "editor-io-scaling.c"
-    binary = BUILD / "editor-io-scaling"
-    source.write_text(HARNESS)
     production_sources = ["client/src/buffer_reu.c", "client/src/clipboard.c",
                           "client/src/history_reu.c", "client/src/editor.c",
                           "client/src/document.c", "client/src/charset.c"]
     source_hashes = {}
-    private_sources = []
-    for name in production_sources:
-        content = (ROOT / name).read_bytes()
-        source_hashes[name] = hashlib.sha256(content).hexdigest()
-        private = BUILD / "host-sources" / name
-        private.parent.mkdir(parents=True, exist_ok=True)
-        private.write_bytes(content)
-        private_sources.append(str(private))
-    subprocess.run([args.cc, "-std=c99", "-Wall", "-Wextra", "-Werror",
-                    "-DS64_REU_BUFFER=1", "-DS64_INDEPENDENT_EDITOR=1", "-Iclient/src", str(source),
-                    *private_sources, "-o", str(binary)],
-                   cwd=ROOT, check=True)
-    result = subprocess.run([str(binary)], cwd=ROOT, text=True, capture_output=True,
-                            check=True, timeout=120)
+    header_hashes = {}
+    with TemporaryDirectory(prefix="see64you-editor-perf-") as scratch:
+        work = Path(scratch)
+        source = work / "editor-io-scaling.c"
+        binary = work / ("editor-io-scaling.exe" if os.name == "nt" else "editor-io-scaling")
+        source.write_text(HARNESS)
+        private_sources = []
+        inputs = [ROOT / name for name in production_sources]
+        inputs.extend(sorted((ROOT / "client/src").rglob("*.h")))
+        for file in inputs:
+            name = file.relative_to(ROOT).as_posix()
+            content = file.read_bytes()
+            private = work / name
+            private.parent.mkdir(parents=True, exist_ok=True)
+            private.write_bytes(content)
+            if file.suffix == ".c":
+                source_hashes[name] = hashlib.sha256(content).hexdigest()
+                private_sources.append(str(private))
+            else:
+                header_hashes[name] = hashlib.sha256(content).hexdigest()
+        subprocess.run([args.cc, "-std=c99", "-Wall", "-Wextra", "-Werror",
+                        "-DS64_REU_BUFFER=1", "-DS64_INDEPENDENT_EDITOR=1",
+                        "-I", str(work / "client/src"), str(source),
+                        *private_sources, "-o", str(binary)],
+                       cwd=ROOT, check=True)
+        result = subprocess.run([str(binary)], cwd=ROOT, text=True, capture_output=True,
+                                check=True, timeout=120)
     rows = []
     for line in result.stdout.splitlines():
         size, fixture, operation, loads, stores, loaded, stored, seconds = line.split(",")
@@ -210,15 +257,16 @@ def main():
                          reu_load_calls=int(loads), reu_store_calls=int(stores),
                          reu_loaded_bytes=int(loaded), reu_stored_bytes=int(stored),
                          host_cpu_seconds=float(seconds)))
-    assert len(rows) == 84
+    assert len(rows) == 126
     report = {"measurement": "host REU I/O counters; not latency or C64 cycles",
               "scope": "production direct Editor functions; excludes shipping overlay/UI",
               "fixture": "midpoint cursor, gap at EOF, word wrap on; setup and position caches excluded",
-              "save_scope": "Production codec called twice as in local.c; excludes DOS probes, writes, rename, recovery and shipping UI",
+              "save_scope": "write_wire includes source validation and serialization; save_preflight_and_write adds the former separate preflight. Both exclude DOS and UI",
               "history_limit": "256-byte paste can be undone; 1024-byte paste clears history by existing contract",
               "host_abi": "metadata sizes follow the host ABI and differ from cc65",
               "timing": "host process CPU time for one operation; resolution CLOCKS_PER_SEC; not C64 latency",
               "production_source_sha256": source_hashes,
+              "production_header_sha256": header_hashes,
               "rows": rows}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")

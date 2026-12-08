@@ -2,6 +2,8 @@
 #include "platform/reu.h"
 #include "platform/reu_layout.h"
 
+#include <string.h>
+
 #ifndef S64_REU_BUFFER
 #error "buffer_reu.c requires S64_REU_BUFFER"
 #endif
@@ -23,6 +25,20 @@ static unsigned int reu_window_start;
 static unsigned char reu_window_length;
 /* The runtime has one REU document and one shared read window. */
 unsigned char s64_buffer_read_failed;
+
+#ifdef S64_INDEPENDENT_EDITOR
+unsigned char s64_buffer_document_bank = S64_REU_DOCUMENT_BANK;
+#define document_bank s64_buffer_document_bank
+
+void s64_buffer_use_bank(unsigned char bank)
+{
+    s64_buffer_document_bank = bank;
+    reu_window_owner = 0;
+    s64_buffer_read_failed = 0u;
+}
+#else
+#define document_bank S64_REU_DOCUMENT_BANK
+#endif
 
 /* Publisher loads with append; it has no callers of the editing primitives.
  * Keep its existing read-only build's scarce resident space for serialization. */
@@ -59,7 +75,7 @@ static unsigned int physical_position(
 unsigned char s64_editor_scan[S64_REU_EDITOR_SCAN_CHUNK + S64_REU_EDITOR_SCAN_OVERLAP];
 #endif
 
-static int move_gap(S64Buffer* buffer, unsigned int position, unsigned char single_byte)
+static int move_gap(S64Buffer* buffer, unsigned int position, unsigned char use_scan)
 {
     unsigned int distance, chunk, low, high;
     unsigned char* scratch = reu_window;
@@ -67,13 +83,16 @@ static int move_gap(S64Buffer* buffer, unsigned int position, unsigned char sing
     unsigned char left = buffer->gap_start > position;
 
 #ifdef S64_INDEPENDENT_EDITOR
-    /* Block insertion may already be using the scan array as its input. */
-    if (single_byte) {
+    /* The 255-byte scan array is the largest scratch that fits the byte count.
+     * Block insertion may already be using it as its input, so
+     * only callers without a live scan-array block may move through it. The
+     * larger scratch cuts REU calls per byte moved. */
+    if (use_scan) {
         scratch = s64_editor_scan;
         capacity = sizeof(s64_editor_scan);
     }
 #else
-    (void)single_byte;
+    (void)use_scan;
 #endif
     invalidate_window(buffer);
     distance = left ? buffer->gap_start - position : position - buffer->gap_start;
@@ -85,8 +104,8 @@ static int move_gap(S64Buffer* buffer, unsigned int position, unsigned char sing
             low -= chunk;
             high -= chunk;
         }
-        if (!s64_reu_load(S64_REU_DOCUMENT_BANK, left ? low : high, scratch, chunk)
-            || !s64_reu_store(S64_REU_DOCUMENT_BANK, left ? high : low, scratch, chunk)) {
+        if (!s64_reu_load(document_bank, left ? low : high, scratch, chunk)
+            || !s64_reu_store(document_bank, left ? high : low, scratch, chunk)) {
             return 0;
         }
         buffer->gap_start = left ? low : low + chunk;
@@ -119,7 +138,7 @@ static unsigned char load_window(
     }
 
     if (!s64_reu_load(
-            S64_REU_DOCUMENT_BANK,
+            document_bank,
             (uint16_t)start,
             reu_window,
             (uint16_t)count
@@ -187,7 +206,6 @@ unsigned char s64_buffer_char_at(
     return reu_window[physical - reu_window_start];
 }
 
-#ifndef S64_REU_PUBLISHER_READ_ONLY
 unsigned int s64_buffer_read(
     const S64Buffer* buffer,
     unsigned int start,
@@ -197,8 +215,13 @@ unsigned int s64_buffer_read(
 {
     unsigned int length = s64_buffer_length(buffer);
     unsigned int count;
+#ifdef S64_REU_PUBLISHER_READ_ONLY
+    /* The read-only Publisher's document grows only at EOF. */
+    unsigned int gap_size = 0u;
+#else
     unsigned int first;
     unsigned int gap_size = buffer->gap_end - buffer->gap_start;
+#endif
 
     if (output == 0 || capacity == 0u || start >= length) {
         return 0u;
@@ -209,6 +232,7 @@ unsigned int s64_buffer_read(
         count = capacity;
     }
 
+#ifndef S64_REU_PUBLISHER_READ_ONLY
     if (start < buffer->gap_start) {
         first = buffer->gap_start - start;
         if (first > count) {
@@ -216,7 +240,7 @@ unsigned int s64_buffer_read(
         }
 
         if (!s64_reu_load(
-                S64_REU_DOCUMENT_BANK,
+                document_bank,
                 (uint16_t)start,
                 output,
                 (uint16_t)first
@@ -226,15 +250,18 @@ unsigned int s64_buffer_read(
 
         if (first < count
             && !s64_reu_load(
-                S64_REU_DOCUMENT_BANK,
+                document_bank,
                 (uint16_t)buffer->gap_end,
                 output + first,
                 (uint16_t)(count - first)
             )) {
             goto read_failed;
         }
-    } else if (!s64_reu_load(
-            S64_REU_DOCUMENT_BANK,
+        return count;
+    }
+#endif
+    if (!s64_reu_load(
+            document_bank,
             (uint16_t)(start + gap_size),
             output,
             (uint16_t)count
@@ -249,6 +276,7 @@ read_failed:
     return 0u;
 }
 
+#ifndef S64_REU_PUBLISHER_READ_ONLY
 unsigned int s64_buffer_find_byte(
     const S64Buffer* buffer,
     unsigned int start,
@@ -256,33 +284,59 @@ unsigned int s64_buffer_find_byte(
 )
 {
     unsigned int length = s64_buffer_length(buffer);
+#ifdef S64_INDEPENDENT_EDITOR
+    unsigned char* scratch = s64_editor_scan;
+#else
+    unsigned char* scratch = reu_window;
+#endif
+    unsigned int limit = S64_REU_WINDOW_SIZE;
 
     invalidate_window(buffer);
     while (start < length) {
         unsigned int count = length - start;
-        unsigned int i;
+        const unsigned char* found;
 
-        if (count > S64_REU_WINDOW_SIZE) {
-            count = S64_REU_WINDOW_SIZE;
-        }
+        if (count > limit) count = limit;
         if (s64_buffer_read(
                 buffer,
                 start,
-                reu_window,
+                scratch,
                 count
             ) != count) {
             return length;
         }
 
-        for (i = 0u; i < count; ++i) {
-            if (reu_window[i] == value) {
-                return start + i;
-            }
-        }
+        found = memchr(scratch, value, count);
+        if (found != 0) return start + (unsigned int)(found - scratch);
         start += count;
+#ifdef S64_INDEPENDENT_EDITOR
+        limit = sizeof(s64_editor_scan);
+#endif
     }
 
     return length;
+}
+#endif
+
+#ifdef S64_INDEPENDENT_EDITOR
+unsigned int s64_buffer_line_start(const S64Buffer* buffer, unsigned int position)
+{
+    unsigned int limit = S64_REU_WINDOW_SIZE;
+    unsigned int end = position;
+
+    while (end != 0u) {
+        unsigned int count = end < limit ? end : limit;
+        unsigned int start = end - count;
+
+        if (s64_buffer_read(buffer, start, s64_editor_scan, count) != count) return position;
+        while (count != 0u) {
+            --count;
+            if (s64_editor_scan[count] == '\n') return start + count + 1u;
+        }
+        end = start;
+        limit = sizeof(s64_editor_scan);
+    }
+    return 0u;
 }
 #endif
 
@@ -310,7 +364,7 @@ int s64_buffer_insert(S64Buffer* buffer, unsigned char value)
     invalidate_window(buffer);
     reu_insert_value = value;
     if (!s64_reu_store(
-            S64_REU_DOCUMENT_BANK,
+            document_bank,
             (uint16_t)buffer->gap_start,
             &reu_insert_value,
             1u
@@ -332,7 +386,7 @@ static int store_at_gap(S64Buffer* buffer, const unsigned char* data, unsigned i
     if (length == 0u) return 1;
     if (data == 0 || length > s64_buffer_free(buffer)) return 0;
     invalidate_window(buffer);
-    if (!s64_reu_store(S64_REU_DOCUMENT_BANK, (uint16_t)buffer->gap_start,
+    if (!s64_reu_store(document_bank, (uint16_t)buffer->gap_start,
             data, (uint16_t)length)) return 0;
     buffer->gap_start += length;
     buffer->cursor = buffer->gap_start;
@@ -347,11 +401,44 @@ int s64_buffer_append(S64Buffer* buffer, const unsigned char* data, unsigned int
 }
 
 #ifndef S64_STORAGE_READ_ONLY
+#ifdef S64_INDEPENDENT_EDITOR
+int s64_buffer_prepare_insert(S64Buffer* buffer)
+{
+    return !s64_buffer_read_error(buffer) && (buffer->gap_start == buffer->cursor
+        || move_gap(buffer, buffer->cursor, 1u));
+}
+#endif
+
 int s64_buffer_insert_bytes(S64Buffer* buffer, const unsigned char* data, unsigned int length)
 {
     if (s64_buffer_read_error(buffer) || length > s64_buffer_free(buffer)) return 0;
     if (buffer->gap_start != buffer->cursor && !move_gap(buffer, buffer->cursor, 0u)) return 0;
     return store_at_gap(buffer, data, length);
+}
+
+int s64_buffer_overwrite_bytes(S64Buffer* buffer, const unsigned char* data, unsigned int length)
+{
+    unsigned int cursor = buffer->cursor;
+    unsigned int size = s64_buffer_length(buffer);
+    unsigned int prefix;
+
+    if (s64_buffer_read_error(buffer) || data == 0 || cursor > size || length > size - cursor)
+        return 0;
+    invalidate_window(buffer);
+
+    if (cursor < buffer->gap_start) {
+        prefix = buffer->gap_start - cursor;
+        if (prefix > length) prefix = length;
+        if (prefix != 0u && !s64_reu_store(document_bank, cursor, data, prefix)) return 0;
+        cursor += prefix;
+        buffer->cursor = cursor;
+        data += prefix;
+        length -= prefix;
+    }
+    if (length != 0u && !s64_reu_store(
+            document_bank, physical_position(buffer, cursor), data, length)) return 0;
+    buffer->cursor = cursor + length;
+    return 1;
 }
 
 /* The shipping Editor calls replacement only from its MODEL overlay. */
@@ -367,13 +454,13 @@ int s64_buffer_replace_with_byte(
     if (s64_buffer_read_error(buffer) || start >= end || end > s64_buffer_length(buffer)) {
         return 0;
     }
-    if (end - start > 1u && buffer->gap_start != start && !move_gap(buffer, start, 0u)) {
+    if (end - start > 1u && buffer->gap_start != start && !move_gap(buffer, start, 1u)) {
         return 0;
     }
     destination = physical_position(buffer, end - 1u);
     invalidate_window(buffer);
     reu_insert_value = value;
-    if (!s64_reu_store(S64_REU_DOCUMENT_BANK, (uint16_t)destination, &reu_insert_value, 1u)) {
+    if (!s64_reu_store(document_bank, (uint16_t)destination, &reu_insert_value, 1u)) {
         return 0;
     }
 
@@ -397,7 +484,7 @@ int s64_buffer_backspace(S64Buffer* buffer)
         return 0;
     }
     if (buffer->gap_start != buffer->cursor
-        && !move_gap(buffer, buffer->cursor, 0u)) {
+        && !move_gap(buffer, buffer->cursor, 1u)) {
         return 0;
     }
 
@@ -413,7 +500,7 @@ int s64_buffer_delete(S64Buffer* buffer)
         return 0;
     }
     if (buffer->gap_start != buffer->cursor
-        && !move_gap(buffer, buffer->cursor, 0u)) {
+        && !move_gap(buffer, buffer->cursor, 1u)) {
         return 0;
     }
 
@@ -439,7 +526,7 @@ int s64_buffer_delete_range(
     }
 
     if (buffer->gap_start != start
-        && !move_gap(buffer, start, 0u)) {
+        && !move_gap(buffer, start, 1u)) {
         return 0;
     }
 

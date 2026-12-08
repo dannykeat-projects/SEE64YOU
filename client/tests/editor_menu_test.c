@@ -2,6 +2,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "menu.h"
+#include "ui.h"
+
+unsigned char s64_ui_syntax_colours;
 
 int main(void)
 {
@@ -16,6 +19,11 @@ int main(void)
     assert(s64_menu_command(0u, 2u) == S64_INPUT_SAVE);
     assert(s64_menu_command(3u, 0u) == S64_INPUT_FORMAT_BOLD);
     assert(s64_menu_command(3u, 3u) == S64_INPUT_FORMAT_LINK);
+    assert(s64_menu_command(3u, 5u) == S64_INPUT_FORMAT_HEADING);
+    assert(s64_menu_command(3u, 6u) == S64_INPUT_NONE);
+    assert(s64_ui_syntax_colours == 1u);
+    assert(s64_menu_command(3u, 6u) == S64_INPUT_NONE);
+    assert(s64_ui_syntax_colours == 0u);
     assert(s64_menu_item_at(0u, 10u, 1u) == 0u);
     assert(s64_menu_command(S64_MENU_GROUPS, 0u) == S64_INPUT_NONE);
     assert(s64_menu_item_count(S64_MENU_GROUPS) == 0u);

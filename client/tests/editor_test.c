@@ -216,7 +216,7 @@ int main(void)
     insert_text(&editor, "aa aa aa");
     {
         unsigned int replaced = 0u;
-        require(s64_editor_replace_all(&editor, "aa", "b", &replaced), "replace all succeeds");
+        require(s64_editor_replace_all(&editor, "aa", "b", &replaced) == S64_REPLACE_OK, "replace all succeeds");
         require(replaced == 3u, "replace all count");
         require_text(&editor, "b b b", "replace all content");
     }
@@ -225,7 +225,7 @@ int main(void)
     insert_text(&editor, "aba");
     {
         unsigned int replaced = 0u;
-        require(s64_editor_replace_all(&editor, "a", "aa", &replaced), "replace all growth succeeds");
+        require(s64_editor_replace_all(&editor, "a", "aa", &replaced) == S64_REPLACE_OK, "replace all growth succeeds");
         require(replaced == 2u, "replace all growth count");
         require_text(&editor, "aabaa", "replace all skips replacement text");
     }
@@ -512,7 +512,7 @@ int main(void)
     s64_editor_mark_saved(&editor);
     {
         unsigned int replaced = 0u;
-        require(s64_editor_replace_all(&editor, "aa", "b", &replaced), "replace all undo fixture");
+        require(s64_editor_replace_all(&editor, "aa", "b", &replaced) == S64_REPLACE_OK, "replace all undo fixture");
         require(replaced == 3u, "replace all undo count");
     }
     require_text(&editor, "b b b", "replace all undo changed content");

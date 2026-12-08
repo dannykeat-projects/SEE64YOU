@@ -8,7 +8,9 @@
         .export _s64_ui_status_column_fast
         .export _s64_ui_status_dirty_fast, _s64_wrap_shift_rows
         .export _s64_ui_body_row_fast
+        .export _s64_ui_next_bold
         .import _s64_wrap_rows
+        .import popa, popax
 
         .importzp ptr1, ptr2
         .include "c64.inc"
@@ -133,4 +135,35 @@ _s64_ui_body_row_fast:
         iny
         cpy     #40
         bne     @next
+        rts
+
+; Find a pair of asterisks in cells[start..limit], with limit the last
+; readable cell. Return the first asterisk's index, or limit on a miss.
+_s64_ui_next_bold:
+        pha                     ; limit arrives in A
+        jsr     popa
+        pha                     ; start
+        jsr     popax
+        sta     ptr1
+        stx     ptr1+1
+        pla
+        tay
+        pla
+        tax
+        stx     ptr2
+@scan:
+        cpy     ptr2
+        bcs     @miss
+        lda     (ptr1),y
+        iny
+        cmp     #'*'
+        bne     @scan
+        lda     (ptr1),y
+        cmp     #'*'
+        bne     @scan
+        dey
+        tya
+        rts
+@miss:
+        txa
         rts

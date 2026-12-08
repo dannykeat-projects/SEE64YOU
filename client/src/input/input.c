@@ -20,6 +20,7 @@
 #define S64_MOD_SHIFT 0x01u
 #define S64_MOD_COMMODORE 0x02u
 #define S64_MOD_CONTROL 0x04u
+#define S64_KEY_CONTROL_O 0x0Fu
 #define S64_REPEAT_DELAY 18u
 #define S64_REPEAT_RATE 4u
 
@@ -72,7 +73,7 @@ static S64InputType s64_control_command(unsigned char key, unsigned char modifie
         case 0x0Cu: return S64_INPUT_FORMAT_LIST; /* Ctrl+L */
         case 0x0Du: return S64_INPUT_MENU;        /* Ctrl+M where distinct */
         case 0x0Eu: return S64_INPUT_NEW;        /* Ctrl+N */
-        case 0x0Fu: return S64_INPUT_OPEN;       /* Ctrl+O */
+        case S64_KEY_CONTROL_O: return S64_INPUT_OPEN;
 #if defined(S64_REU_BUFFER) && !defined(S64_INDEPENDENT_EDITOR)
         case 0x10u: return S64_INPUT_PUBLISH;    /* Ctrl+P */
 #endif
@@ -326,7 +327,9 @@ unsigned char s64_input_read(S64InputEvent* event, unsigned char idle_jiffies)
     key = (unsigned char)cgetc();
     modifiers |= S64_SHFLAG;
 
-    if ((modifiers & S64_MOD_CONTROL) != 0u) {
+    /* The queued Ctrl+O byte is distinct from printable O. The live flags
+     * can already be clear when the editor catches up with the queue. */
+    if (key == S64_KEY_CONTROL_O || (modifiers & S64_MOD_CONTROL) != 0u) {
         event->type = s64_control_command(key, modifiers);
         if (event->type != S64_INPUT_NONE) {
             return 1u;

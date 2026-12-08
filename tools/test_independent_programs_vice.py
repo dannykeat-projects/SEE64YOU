@@ -113,6 +113,9 @@ if __name__ == "__main__":
     run("SEE64YOU.PRG", "R RECHECK    X EXIT", ord("X"), 6544, args.rom_dir, package_dir=args.package_dir)
     run("S64PUB.PRG", "[0] EXIT TO BASIC", ord("0"), 6545, args.rom_dir,
         ((ord("3"), "Choose local source first"),
+         (ord("2"), "[2] BROWSE SERVER"),
+         (ord("1"), "REMOTE NAME:"),
+         (3, "[3] REVIEW & PUBLISH"),
          (ord("1"), "C64U DOS unavailable"),
          (ord("4"), "C64U network target unavailable")), package_dir=args.package_dir)
     run("S64CFG.PRG", "SEE64YOU PUBLISHING SETTINGS", ord("0"), 6546, args.rom_dir,

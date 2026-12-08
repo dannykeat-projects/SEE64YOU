@@ -149,7 +149,7 @@ int main(void)
     s64_editor_init(&editor);
     insert_text("aa aa aa", 26u);
     s64_editor_mark_saved(&editor);
-    if (!s64_editor_replace_all(&editor, "aa", "b", &replaced)
+    if (s64_editor_replace_all(&editor, "aa", "b", &replaced) != S64_REPLACE_OK
         || replaced != 3u) {
         fail(27u);
     }

@@ -22,8 +22,11 @@ SOURCE = ("---\n8TmL: 1\ntitle: Source title\nX-Future:  Keep : CASE  \n"
 def main():
     with tempfile.TemporaryDirectory(prefix="s64-8tml-http-") as directory:
         root = Path(directory) / "site"
-        shutil.copytree(SITE, root, ignore=shutil.ignore_patterns(
-            "config.php", "ENABLE_SETUP", "data", "pages", "posts", "tests"))
+        ignore_root_entries = shutil.ignore_patterns(
+            "config.php", "ENABLE_SETUP", "data", "pages", "posts", "tests")
+        # On Windows a recursive config.php pattern would also exclude lib/Config.php.
+        shutil.copytree(SITE, root, ignore=lambda path, names:
+                        ignore_root_entries(path, names) if Path(path) == SITE else ())
         key = secrets.token_bytes(32)
         (root / "config.php").write_text("<?php return " +
             "['password_hash'=>'unused-test-hash','token_secret'=>'" + secrets.token_hex(32) +

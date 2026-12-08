@@ -73,6 +73,14 @@ static void finish_format_edit(
 }
 
 
+/* A failed format can leave changed text with stale undo and selection offsets. */
+static void finish_failed_format(S64Editor* editor)
+{
+    s64_history_reset(&editor->history);
+    finish_format_edit(editor, 0u, 0u, 0u);
+}
+
+
 static int format_wrapper(
     S64Editor* editor,
     const char* marker,
@@ -101,9 +109,7 @@ static int format_wrapper(
                 marker,
                 marker_length
             )) {
-            if (captured) {
-                s64_history_reset(&editor->history);
-            }
+            finish_failed_format(editor);
             return 0;
         }
 
@@ -157,9 +163,7 @@ static int format_wrapper(
                 start - remove_length,
                 start
             )) {
-            if (captured) {
-                s64_history_reset(&editor->history);
-            }
+            finish_failed_format(editor);
             return 0;
         }
 
@@ -180,9 +184,7 @@ static int format_wrapper(
     captured = s64_editor_internal_history_begin(editor, start, end);
     if (!insert_text_at(&editor->buffer, end, marker, marker_length)
         || !insert_text_at(&editor->buffer, start, marker, marker_length)) {
-        if (captured) {
-            s64_history_reset(&editor->history);
-        }
+        finish_failed_format(editor);
         return 0;
     }
 
@@ -249,17 +251,13 @@ static int replace_line_prefix(
             start,
             start + existing_length
         )) {
-        if (captured) {
-            s64_history_reset(&editor->history);
-        }
+        finish_failed_format(editor);
         return 0;
     }
 
     if (prefix_length != 0u
         && !insert_text_at(&editor->buffer, start, prefix, prefix_length)) {
-        if (captured) {
-            s64_history_reset(&editor->history);
-        }
+        finish_failed_format(editor);
         return 0;
     }
 
@@ -488,11 +486,6 @@ int s64_editor_format_link(S64Editor* editor, const char* label, const char* url
     return 1;
 
 failed:
-    /* An interrupted REU write can be partial, so invalidate history and
-     * never let the buffer masquerade as an unchanged saved document. */
-    editor->dirty = 1u;
-    s64_history_reset(&editor->history);
-    s64_editor_recalculate_position(editor);
-    s64_editor_ensure_cursor_visible(editor);
+    finish_failed_format(editor);
     return 0;
 }

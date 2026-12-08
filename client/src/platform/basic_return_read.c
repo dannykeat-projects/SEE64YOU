@@ -29,6 +29,13 @@ extern const uint8_t s64_basic_return_stub_image[], s64_basic_return_stub_end[];
 void s64_basic_return_stub_enter(void);
 void s64_basic_return_execute(const uint8_t* workspace)
 {
+    /* The Editor transfer overwrites the BASIC start with its SYS header.
+     * When BASIC still describes an empty program, recreate its zero link
+     * before returning so the ROM can insert a new numbered line. */
+    if (*(volatile const uint16_t*)0x002b == 0x0801u
+        && *(volatile const uint16_t*)0x002d == 0x0803u) {
+        *(volatile uint16_t*)0x0801 = 0u;
+    }
     /* CHROUT clears screen/colour RAM in the final stub. Restore colours
      * from the validated snapshot before its screen-RAM staging is erased. */
     *(volatile uint8_t*)0xd020 = workspace[317];

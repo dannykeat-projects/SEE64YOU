@@ -13,6 +13,7 @@ static unsigned char fake_reu[TEST_REU_BANKS][TEST_REU_BANK_SIZE];
 static unsigned char saw_history_metadata_store;
 static unsigned char wrote_clipboard_region;
 static unsigned char fail_payload_store;
+static unsigned char fail_document_store;
 
 uint8_t s64_reu_probe(void)
 {
@@ -35,6 +36,8 @@ uint8_t s64_reu_store(
         && --fail_payload_store == 0u) {
         return 0u;
     }
+    if (fail_document_store && bank == 0u && address < S64_BUFFER_CAPACITY
+        && --fail_document_store == 0u) return 0u;
     if (bank == 1u) {
         if (address >= S64_CLIPBOARD_CAPACITY) {
             saw_history_metadata_store = 1u;
@@ -262,6 +265,25 @@ int main(void)
     require(s64_editor_insert(&editor, 'x') && s64_editor_undo(&editor),
         "editing and a fresh undo work after a partial undo failure");
     require_text(&editor, swap_fixture, "fresh undo restores the exact recovery text");
+
+    s64_editor_init(&editor);
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)"abcdef", 6u),
+        "split-gap undo fixture");
+    s64_editor_document_loaded(&editor);
+    s64_editor_select_all(&editor);
+    require(s64_editor_replace_selection(&editor, "UVWXYZ"), "prepare split-gap undo");
+    require(s64_buffer_delete_range(&editor.buffer, 3u, 4u)
+        && s64_buffer_insert(&editor.buffer, 'X')
+        && s64_buffer_move_cursor(&editor.buffer, 6u), "move the gap without changing source");
+    require(s64_editor_undo(&editor), "undo overwrites across the gap");
+    require_text(&editor, "abcdef", "split-gap undo restores both sides");
+    s64_editor_mark_saved(&editor);
+    fail_document_store = 2u;
+    require(!s64_editor_redo(&editor), "report a failed overwrite after crossing the gap");
+    require_text(&editor, "UVWXef", "failed overwrite retains length and untouched suffix");
+    require(s64_buffer_cursor(&editor.buffer) == 4u && editor.dirty
+        && !s64_editor_undo(&editor) && !s64_editor_redo(&editor),
+        "partial overwrite leaves a valid cursor and clears unreliable history");
 
     s64_editor_init(&editor);
     require(!s64_editor_undo(&editor) && !s64_editor_redo(&editor), "empty history is unavailable");

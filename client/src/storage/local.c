@@ -7,6 +7,9 @@
 #endif
 
 #include <string.h>
+#if defined(S64_DOCUMENT_8TML) && defined(S64_REU_BUFFER) && defined(S64_INDEPENDENT_EDITOR)
+#define S64_LOCAL_STAGED_OPEN
+#endif
 #ifdef S64_STORAGE_READ_ONLY
 #include "publisher/standard_publish_names.h"
 #endif
@@ -126,6 +129,7 @@ static S64DosResult select_recovery_dir(S64Dos* dos)
 
 typedef struct {
     S64Dos* dos;
+    const char* pending_path;
     S64DosResult result;
 } S64LocalWriteSink;
 
@@ -257,29 +261,31 @@ static void clear_document_kind(S64LocalDocument* local, S64DocumentKind kind)
     s64_document_init_kind(local->document, body, kind);
 }
 
+#ifndef S64_LOCAL_STAGED_OPEN
 static void clear_document(S64LocalDocument* local)
 {
     clear_document_kind(local, S64_DOCUMENT_KIND_8TML);
 }
+#endif
 
 #endif
 
 /* Publisher only reads source; keep Editor write/recovery code out of its link. */
 #ifndef S64_STORAGE_READ_ONLY
-#ifndef S64_DOCUMENT_8TML
-static uint8_t discard_sink(const uint8_t* data, uint16_t length, void* context)
+static uint8_t open_write_sink(S64LocalWriteSink* sink)
 {
-    (void)data;
-    (void)length;
-    (void)context;
+    if (sink->pending_path != 0) {
+        sink->result = s64_dos_open_write(sink->dos, sink->pending_path);
+        if (sink->result != S64_DOS_OK) return 0u;
+        sink->pending_path = 0;
+    }
     return 1u;
 }
-
-#endif
 
 static uint8_t write_sink(const uint8_t* data, uint16_t length, void* context)
 {
     S64LocalWriteSink* sink = (S64LocalWriteSink*)context;
+    if (!open_write_sink(sink)) return 0u;
     sink->result = s64_dos_write(sink->dos, data, length);
     return sink->result == S64_DOS_OK;
 }
@@ -377,24 +383,20 @@ static S64LocalResult write_document_file(
     /* Either file may be the only recoverable copy from an interrupted save. */
     if (collision) return S64_LOCAL_RECOVERY_CONFLICT;
 
-#ifdef S64_DOCUMENT_8TML
-    document_result = s64_document_check_source(document);
-#else
-    document_result = s64_document_write_wire(document, discard_sink, 0);
-#endif
-    if (document_result != S64_DOCUMENT_OK) {
-        return S64_LOCAL_INVALID_DOCUMENT;
-    }
-
-    result = s64_dos_open_write(local->dos, temporary);
-    if (result != S64_DOS_OK) {
-        local->dos_result = result;
-        return S64_LOCAL_IO_ERROR;
-    }
-
+    /* The codec validates before its first sink call. Open the temporary only
+     * then, or after success for an empty document that never calls the sink. */
     sink.dos = local->dos;
+    sink.pending_path = temporary;
     sink.result = S64_DOS_OK;
     document_result = s64_document_write_wire(document, write_sink, &sink);
+    if (document_result == S64_DOCUMENT_OK && !open_write_sink(&sink)) {
+        document_result = S64_DOCUMENT_SINK_ERROR;
+    }
+    if (sink.pending_path != 0) {
+        if (document_result != S64_DOCUMENT_SINK_ERROR) return S64_LOCAL_INVALID_DOCUMENT;
+        local->dos_result = sink.result;
+        return S64_LOCAL_IO_ERROR;
+    }
     close_result = s64_dos_close(local->dos);
     if (document_result != S64_DOCUMENT_OK || close_result != S64_DOS_OK) {
         local->dos_result = document_result != S64_DOCUMENT_OK
@@ -519,17 +521,85 @@ S64LocalResult s64_local_new(S64LocalDocument* local, uint8_t discard_dirty)
 
 #endif
 
-S64LocalResult s64_local_open(
-    S64LocalDocument* local,
-    const char* filename,
-    uint8_t discard_dirty
-)
+static S64LocalResult read_open_document(S64LocalDocument* local, S64Document* loaded)
 {
     S64DocumentWireReader reader;
     S64DosResult dos_result;
     S64DosResult close_result;
     S64DocumentResult document_result;
     uint16_t bytes_read;
+
+    s64_document_wire_reader_init(&reader, loaded);
+    do {
+        bytes_read = 0u;
+        dos_result = s64_dos_read(
+            local->dos,
+            S64_DOS_WRITE_CHUNK,
+            s64_document_wire_reader_write,
+            &reader,
+            &bytes_read
+        );
+    } while (dos_result == S64_DOS_OK && bytes_read == S64_DOS_WRITE_CHUNK);
+
+    close_result = s64_dos_close(local->dos);
+    if (dos_result != S64_DOS_OK || close_result != S64_DOS_OK) {
+        local->dos_result = dos_result != S64_DOS_OK ? dos_result : close_result;
+#ifndef S64_LOCAL_STAGED_OPEN
+        clear_document(local);
+#endif
+        return dos_result == S64_DOS_CONSUMER_ABORTED
+            && reader.result == S64_DOCUMENT_SINK_ERROR
+            ? S64_LOCAL_DOCUMENT_TOO_LARGE
+            : (dos_result == S64_DOS_CONSUMER_ABORTED
+                ? S64_LOCAL_INVALID_DOCUMENT
+                : S64_LOCAL_IO_ERROR);
+    }
+
+    document_result = s64_document_wire_reader_finish(&reader);
+    if (document_result != S64_DOCUMENT_OK) {
+        return document_result == S64_DOCUMENT_SINK_ERROR
+            ? S64_LOCAL_DOCUMENT_TOO_LARGE
+            : S64_LOCAL_INVALID_DOCUMENT;
+    }
+    return S64_LOCAL_OK;
+}
+
+#ifdef S64_LOCAL_STAGED_OPEN
+static S64LocalResult open_in_alternate_bank(S64LocalDocument* local, S64DocumentKind kind)
+{
+    S64Buffer* body = local->document->body;
+    S64Buffer previous_buffer;
+    unsigned char previous_bank = s64_buffer_document_bank;
+    unsigned char previous_read_error = s64_buffer_read_error(body);
+    S64Document staged;
+    S64LocalResult result;
+
+    previous_buffer = *body;
+    staged = *local->document;
+    /* Use the incoming bank directly after validation, without a copy-back. */
+    s64_buffer_use_bank(previous_bank ^ S64_REU_DOCUMENT_ALTERNATE_BANK);
+    staged.kind = kind;
+    result = read_open_document(local, &staged);
+    if (result == S64_LOCAL_OK) {
+        *local->document = staged;
+        local->document_replaced = 1u;
+    } else {
+        *body = previous_buffer;
+        s64_buffer_use_bank(previous_bank);
+        s64_buffer_read_failed = previous_read_error;
+    }
+    return result;
+}
+#endif
+
+S64LocalResult s64_local_open(
+    S64LocalDocument* local,
+    const char* filename,
+    uint8_t discard_dirty
+)
+{
+    S64DosResult dos_result;
+    S64LocalResult result;
     char checked_filename[S64_LOCAL_FILENAME_CAPACITY];
 
     /* Keep the shared guard body outside preprocessor alternatives so raw-source
@@ -564,48 +634,21 @@ S64LocalResult s64_local_open(
         return S64_LOCAL_IO_ERROR;
     }
 
+#ifdef S64_LOCAL_STAGED_OPEN
+    result = open_in_alternate_bank(local, filename_kind(checked_filename));
+#else
 #if defined(S64_DOCUMENT_8TML) && !defined(S64_STORAGE_READ_ONLY)
     local->document->kind = filename_kind(checked_filename);
 #endif
 #ifdef S64_STORAGE_READ_ONLY
     local->document->kind = (S64DocumentKind)s64_publish_source_kind(checked_filename);
 #endif
-    s64_document_wire_reader_init(&reader, local->document);
     local->document_replaced = 1u;
-    do {
-        bytes_read = 0u;
-        dos_result = s64_dos_read(
-            local->dos,
-            S64_DOS_WRITE_CHUNK,
-            s64_document_wire_reader_write,
-            &reader,
-            &bytes_read
-        );
-    } while (dos_result == S64_DOS_OK && bytes_read == S64_DOS_WRITE_CHUNK);
-
-    close_result = s64_dos_close(local->dos);
-    if (dos_result != S64_DOS_OK || close_result != S64_DOS_OK) {
-        local->dos_result = dos_result != S64_DOS_OK ? dos_result : close_result;
-        clear_document(local);
-        local->filename[0] = '\0';
-        return dos_result == S64_DOS_CONSUMER_ABORTED
-            && reader.result == S64_DOCUMENT_SINK_ERROR
-            ? S64_LOCAL_DOCUMENT_TOO_LARGE
-            : (dos_result == S64_DOS_CONSUMER_ABORTED
-                ? S64_LOCAL_INVALID_DOCUMENT
-                : S64_LOCAL_IO_ERROR);
-    }
-
-    document_result = s64_document_wire_reader_finish(&reader);
-    if (document_result != S64_DOCUMENT_OK) {
-        local->filename[0] = '\0';
-        return document_result == S64_DOCUMENT_SINK_ERROR
-            ? S64_LOCAL_DOCUMENT_TOO_LARGE
-            : S64_LOCAL_INVALID_DOCUMENT;
-    }
-
-    strcpy(local->filename, checked_filename);
-    return S64_LOCAL_OK;
+    result = read_open_document(local, local->document);
+    if (result != S64_LOCAL_OK) local->filename[0] = '\0';
+#endif
+    if (result == S64_LOCAL_OK) strcpy(local->filename, checked_filename);
+    return result;
 }
 
 #ifndef S64_STORAGE_READ_ONLY

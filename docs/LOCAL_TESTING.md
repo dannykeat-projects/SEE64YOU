@@ -27,7 +27,11 @@ make -C client independent-package
 
 `test_8tml.py` also injects REU read failures through validation, streaming output and Save preflight and serialization, checking original disk bytes, closed handles and recovery-deletion refusal. The REU buffer/Editor host tests in `validate.sh` distinguish faults from EOF/not-found and exercise word-delete/cut callers. These are reported-failure tests, not silent DMA-corruption detection.
 
-Run `python3 tools/test_editor_performance.py --output client/build/editor-audit/profile.json` for 1/16/60 KB host REU counters, including first midpoint edit with the gap at EOF, 64/256/1,024-byte paste, undo and Save preflight plus streaming output. The Save counter excludes DOS and recovery; host CPU time is not C64 latency. `test_editor_latency_vice.py --rom-dir LOCAL_ROM_DIRECTORY` records direct Editor jiffies, excluding shipping overlays, redraw and physical input. Keep full UI/hardware responsiveness acceptance open.
+`validate.sh` runs the clipboard, viewport and edit-failure tests with both the standard REU build flags and the independent Editor flag used in the package. The viewport test recounts logical line and column and checks cursor placement for wrapped and horizontal views. The fault test interrupts formatting, Find/Replace and Replace All, then checks surviving text, unsaved state, selection and undo history.
+
+For a performance comparison, run `python3 tools/test_editor_performance.py --output client/build/editor-audit/profile.json` from each checkout with the same host compiler (`--cc` selects it). Save a distinct report for each revision and retain its source and header hashes. Compare matching fixture sizes and operations. Use `write_wire` for the current Save codec path and `save_preflight_and_write` for older builds that called validation separately. Host REU counters exclude DOS, overlays and rendering.
+
+`python3 tools/test_editor_latency_vice.py --rom-dir LOCAL_ROM_DIRECTORY` measures direct Editor operations on an emulated PAL C64 with a 16 MiB REU. Use `--operation read_wire` for the Open codec, `--operation write_wire` for the Save codec, or `--operation replace_all_sparse` for a growing substitution across the document. These measurements exclude DOS and redraw. Sparse Replace All on older builds may require a longer `--case-timeout` in host seconds. Use the [release handover](C64U-RELEASE-HANDOVER.md) for input-to-screen measurements on the physical C64 Ultimate.
 
 Optional `--reference-tools PATH` in the 8TML scripts invokes the externally supplied 8TML 1 draft validator; it is not bundled pending licensing. Optional `--rom-dir PATH` enables cc65/PETSCII and VICE checks where supported. The legacy Publisher host test uses isolated PHP and remains a regression check for retained code. Standard transport tests and native protocol VICE tests exercise the replacement separately; neither proves real C64U networking or publisher UI. Validate strict source bytes, preserved unknown markup, JSON escaping, size bounds, authentication/replay, failed write/rename, collision refusal, draft privacy, state and identity handling.
 
@@ -42,7 +46,7 @@ python3 tools/test_basic_return_vice.py --rom-dir LOCAL_ROM_DIRECTORY
 sh tools/validate.sh
 ~~~
 
-`tools/validate.sh` contains additional non-shipping targets. Diagnose failures and trace shipping callers; do not call the entire suite passed if one target fails. Enforce all launcher/Publisher ≥1,024-byte headroom guards, Editor region/overlay fit, manifests and complete ten-file package consistency.
+Run `make -C client independent-editor-overlay-fit` to check the Editor PRG, overlay sizes, resident reserve and Editor manifest. Run `make -C client independent-package` for the complete ten-file package and the launcher and Publisher fit checks. Record which targets passed when the validation matrix also exercises legacy targets.
 
 To test an alternate root, force a full build, then check manifests and embedded paths:
 
@@ -63,6 +67,8 @@ python3 tools/test_8tml_c64u.py --host C64U_IP --output client/build/NEW-RECEIPT
 ~~~
 
 For focused native storage checks, add `--storage-only`; this retains package readback, app-folder backup and DOS/machine restoration but skips shipping Editor UI acceptance. Add `--source-benchmark` to check exact 1/16/60 KiB open/save/reopen sources and record native `clock()` ticks plus `CLOCKS_PER_SEC`. Those timings include source codec and DOS work, exclude shipping UI/startup, and do not establish a speedup without a comparable baseline. The extra timing scratch is captured and restored. Transient screen-monitor GET failures retry only within the selected wait deadline; writes are never replayed. Native-only receipts cannot substitute for shipping Editor UI acceptance in the release packager.
+
+Add `--status-check` with `--storage-only` to verify that the shipping Editor restores the line and column labels after a transient message. The harness checks arrow movement, typing and exact Save As output with a disposable document.
 
 Use a matching `--package-dir`/`--storage-root` where needed. It stages and verifies a complete package, tests Editor create/save/recovery and a native local source/storage/fault probe, then restores original files and machine state. Check the receipt rather than inferring restoration. Remote key injection is **not** physical keyboard evidence; private receipts and storage backups must not be committed.
 

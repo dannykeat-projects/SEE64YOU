@@ -23,6 +23,8 @@ Native-keyboard alternatives: Commodore+F1 New, Commodore+F3 Open, Commodore+F5 
 
 The native KERNAL returns a graphics character for Commodore+M and shifted function-key codes for Commodore+F1/F3/F5/F7. The input decoder accepts those codes while Commodore is held; Shift+F7 without Commodore remains Help.
 
+The Editor accepts a queued Ctrl+O after Ctrl is released. A plain O keystroke still inserts text.
+
 Joystick port 2 directions can move/navigate and Fire can open/select menus. A 1351-compatible mouse via the C64U may select menu items, position the cursor and drag-select text. Wheel support is not assumed. These optional input paths must not replace keyboard operation.
 
 Publisher accepts the same numbered commands by keyboard or by left-clicking a highlighted control with a 1351-compatible mouse. Selecting a file sets the source or target. Upload requires a separate confirmation. [Publisher controls](PUBLISHER.md)

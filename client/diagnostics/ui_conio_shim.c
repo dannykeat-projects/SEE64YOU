@@ -7,11 +7,13 @@
 #define S64_SHIM_COLOR_RAM ((volatile uint8_t*)0xD800u)
 #define S64_SHIM_BORDER_REG (*(volatile uint8_t*)0xD020u)
 #define S64_SHIM_BG_REG (*(volatile uint8_t*)0xD021u)
+#define S64_SHIM_SCREEN_PTR (*(volatile uint16_t*)0x00D1u)
+#define S64_SHIM_COLOR_PTR (*(volatile uint16_t*)0x00F3u)
+#define S64_SHIM_TEXT_COLOR (*(volatile uint8_t*)0x0286u)
 
 static uint8_t shim_x;
 static uint8_t shim_y;
 static uint8_t shim_reverse;
-static uint8_t shim_text_color = COLOR_LIGHTBLUE;
 static uint8_t shim_cursor;
 
 static uint8_t screen_code(uint8_t value)
@@ -35,8 +37,8 @@ static uint8_t screen_code(uint8_t value)
 
 unsigned char __fastcall__ textcolor(unsigned char color)
 {
-    unsigned char old = shim_text_color;
-    shim_text_color = color;
+    unsigned char old = S64_SHIM_TEXT_COLOR;
+    S64_SHIM_TEXT_COLOR = color;
     return old;
 }
 
@@ -70,8 +72,13 @@ unsigned char __fastcall__ revers(unsigned char onoff)
 
 void __fastcall__ gotoxy(unsigned char x, unsigned char y)
 {
+    uint16_t row = (uint16_t)y * S64_SHIM_COLUMNS;
+
     shim_x = x;
     shim_y = y;
+    /* The native body renderer uses the row pointers set by cc65 conio. */
+    S64_SHIM_SCREEN_PTR = 0x0400u + row;
+    S64_SHIM_COLOR_PTR = 0xD800u + row;
 }
 
 void clrscr(void)
@@ -80,10 +87,9 @@ void clrscr(void)
 
     for (i = 0u; i < S64_SHIM_COLUMNS * S64_SHIM_ROWS; ++i) {
         S64_SHIM_SCREEN_RAM[i] = 0x20u;
-        S64_SHIM_COLOR_RAM[i] = shim_text_color;
+        S64_SHIM_COLOR_RAM[i] = S64_SHIM_TEXT_COLOR;
     }
-    shim_x = 0u;
-    shim_y = 0u;
+    gotoxy(0u, 0u);
     shim_reverse = 0u;
 }
 
@@ -112,7 +118,7 @@ void __fastcall__ cputc(char c)
 
     offset = (unsigned int)shim_y * S64_SHIM_COLUMNS + shim_x;
     S64_SHIM_SCREEN_RAM[offset] = (uint8_t)(screen_code(value) | shim_reverse);
-    S64_SHIM_COLOR_RAM[offset] = shim_text_color;
+    S64_SHIM_COLOR_RAM[offset] = S64_SHIM_TEXT_COLOR;
 
     ++shim_x;
     if (shim_x >= S64_SHIM_COLUMNS) {

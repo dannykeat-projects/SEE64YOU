@@ -130,14 +130,19 @@ int s64_buffer_replace_with_byte(
     return 1;
 }
 
-int s64_buffer_append(S64Buffer* buffer, const unsigned char* data, unsigned int length)
+int s64_buffer_insert_bytes(S64Buffer* buffer, const unsigned char* data, unsigned int length)
 {
     if (buffer == 0 || (length != 0u && data == 0)
-        || buffer->gap_end != S64_BUFFER_CAPACITY
         || length > buffer->gap_end - buffer->gap_start) return 0;
     if (length != 0u) memcpy(buffer->data + buffer->gap_start, data, length);
     buffer->gap_start += length;
     return 1;
+}
+
+int s64_buffer_append(S64Buffer* buffer, const unsigned char* data, unsigned int length)
+{
+    return buffer != 0 && buffer->gap_end == S64_BUFFER_CAPACITY
+        && s64_buffer_insert_bytes(buffer, data, length);
 }
 
 int s64_buffer_backspace(S64Buffer* buffer)

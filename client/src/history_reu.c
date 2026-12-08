@@ -327,7 +327,6 @@ static int swap_range(
 
     offset = 0u;
     while (offset < common) {
-        unsigned int i;
         unsigned int count = common - offset;
 
         if (count > S64_HISTORY_TRANSFER_SIZE) {
@@ -349,14 +348,8 @@ static int swap_range(
             return 0;
         }
 
-        for (i = 0u; i < count; ++i) {
-            if (!s64_buffer_delete(buffer)
-                || !s64_buffer_insert(buffer, history_target[i])) {
-                return 0;
-            }
-        }
-
-        if (!payload_store(
+        if (!s64_buffer_overwrite_bytes(buffer, history_target, count)
+            || !payload_store(
                 slot,
                 offset,
                 history_current,
@@ -370,7 +363,6 @@ static int swap_range(
     if (entry->stored_length > entry->current_length) {
         offset = entry->current_length;
         while (offset < entry->stored_length) {
-            unsigned int i;
             unsigned int count = entry->stored_length - offset;
 
             if (count > S64_HISTORY_TRANSFER_SIZE) {
@@ -385,11 +377,7 @@ static int swap_range(
                 return 0;
             }
 
-            for (i = 0u; i < count; ++i) {
-                if (!s64_buffer_insert(buffer, history_target[i])) {
-                    return 0;
-                }
-            }
+            if (!s64_buffer_insert_bytes(buffer, history_target, count)) return 0;
             offset += count;
         }
     } else if (entry->current_length > entry->stored_length) {

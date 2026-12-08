@@ -5,7 +5,9 @@
 #define CH_DEL 20
 #define COLOR_BLACK 0
 #define COLOR_WHITE 1
+#define COLOR_CYAN 3
 #define COLOR_GREEN 5
+#define COLOR_YELLOW 7
 void clrscr(void);
 void cputs(const char* text);
 void cputc(char value);

@@ -50,7 +50,9 @@ static const S64MenuItem format_items[] = {
     { "Italic Ctrl+I", S64_INPUT_FORMAT_ITALIC },
     { "List Ctrl+L", S64_INPUT_FORMAT_LIST },
     { "Link Ctrl+K", S64_INPUT_FORMAT_LINK },
-    { "Word Wrap Ctrl+W", S64_INPUT_TOGGLE_WRAP }
+    { "Word Wrap Ctrl+W", S64_INPUT_TOGGLE_WRAP },
+    { "Heading", S64_INPUT_FORMAT_HEADING },
+    { "Syntax Colours Off", S64_INPUT_SYNTAX_COLOURS }
 };
 
 #ifndef S64_INDEPENDENT_EDITOR
@@ -110,6 +112,10 @@ S64InputType s64_menu_command(unsigned char group, unsigned char item)
     if (group >= S64_MENU_GROUPS || item >= groups[group].count) {
         return S64_INPUT_NONE;
     }
+    if (groups[group].items[item].command == S64_INPUT_SYNTAX_COLOURS) {
+        s64_ui_syntax_colours ^= 1u;
+        return S64_INPUT_NONE;
+    }
     return groups[group].items[item].command;
 }
 
@@ -127,7 +133,6 @@ void s64_menu_render(unsigned char group, unsigned char item)
 
     menu = &groups[group];
 
-    s64_ui_begin_overlay();
     revers(1);
     gotoxy(0u, 0u);
     cputs(S64_MENU_BAR);
@@ -140,6 +145,9 @@ void s64_menu_render(unsigned char group, unsigned char item)
         gotoxy(menu->popup_col, (unsigned char)(1u + row));
         revers(row == item);
         label = menu->items[row].label;
+        if (menu->items[row].command == S64_INPUT_SYNTAX_COLOURS && s64_ui_syntax_colours) {
+            label = "Syntax Colours On";
+        }
         length = (unsigned char)strlen(label);
         cputs(label);
         for (col = length; col < S64_MENU_WIDTH; ++col) {

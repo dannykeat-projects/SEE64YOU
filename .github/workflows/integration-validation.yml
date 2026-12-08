@@ -66,10 +66,7 @@ jobs:
           "$tmp"
           python3 tools/tests/standard_publish_fixture_test.py
 
-      - name: Install C64 compiler
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq cc65
+      - uses: ./.github/actions/setup-cc65
 
       - name: Build complete ten-file independent C64U package
         run: make -C client independent-package
@@ -107,7 +104,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Verify preinstalled C64 validation toolchain
+      - uses: ./.github/actions/setup-cc65
+
+      - name: Verify C64 validation toolchain
         run: |
           command -v cl65 cc65 ca65 sim65 cc php python3 curl make xvfb-run
           x64sc -version

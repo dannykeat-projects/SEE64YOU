@@ -48,9 +48,9 @@ static void render(void)
     s64_publish_put(8u, "SERVER", 39u);
     s64_publish_put(9u, s64_settings_publish_id(&settings)[0] ? settings.base_url : "Import key in S64CFG.PRG", 39u);
 
-    s64_publish_button(2u, 11u, '1', "[1] BROWSE LOCAL FILES");
-    s64_publish_button(2u, 13u, '2', "[2] BROWSE REMOTE");
-    s64_publish_button(2u, 15u, '3', "[3] PUBLISH / REPLACE");
+    s64_publish_button(2u, 11u, '1', "[1] CHOOSE SOURCE");
+    s64_publish_button(2u, 13u, '2', "[2] CHOOSE TARGET");
+    s64_publish_button(2u, 15u, '3', "[3] REVIEW & PUBLISH");
     s64_publish_button(2u, 17u, '4', "[4] TEST CONNECTION");
     s64_publish_button(2u, 19u, '0', "[0] EXIT TO BASIC");
     s64_publish_button(23u, 19u, 'r', "[R] RELOAD KEY");
@@ -198,6 +198,23 @@ static uint8_t browse_remote(void)
     }
 }
 
+static uint8_t choose_target(void)
+{
+    unsigned char key;
+
+    s64_publish_screen();
+    s64_publish_put(0u, "CHOOSE TARGET", 39u);
+    s64_publish_button(0u, 3u, '1', "[1] TYPE NAME");
+    s64_publish_button(0u, 5u, '2', "[2] BROWSE SERVER");
+    s64_publish_button(0u, 7u, '0', "[0] BACK");
+    for (;;) {
+        key = s64_publish_key();
+        if (key == '1') return input("REMOTE NAME:", prompt, sizeof(prompt));
+        if (key == '2') return browse_remote();
+        if (key == '0' || key == CH_STOP) return 0u;
+    }
+}
+
 static int write_source(S64UciDataSink sink, void* context, void* source)
 {
     return s64_document_write_wire((S64Document*)source, sink, context) == S64_DOCUMENT_OK;
@@ -306,7 +323,7 @@ int main(void)
                     s64_publish_message(s64_local_result_message(&local, result));
                 }
             } else if (key == '2' || key == 'n' || key == 'N') {
-                if (browse_remote()) {
+                if (choose_target()) {
                     if (s64_publish_name_valid(prompt)) {
                         strcpy(remote_name, prompt);
                         /* The standard server lowercases names. Confirm that same path. */

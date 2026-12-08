@@ -2,6 +2,7 @@
 #include <stdint.h>
 
 #include "editor.h"
+#include "document.h"
 #include "ui.h"
 
 #define DIAG_PROGRESS (*(volatile uint8_t*)0xC040u)
@@ -13,6 +14,7 @@
 #define DIAG_FAIL 0x5Au
 
 static S64Editor editor;
+static S64Document document;
 
 static void fail(unsigned char detail)
 {
@@ -46,6 +48,45 @@ static void append_text(const char* text, unsigned char detail)
 {
     while (*text != '\0') {
         append_char((unsigned char)*text++, detail);
+    }
+}
+
+static unsigned char cell_colour(unsigned char row, unsigned char column)
+{
+    return *(volatile uint8_t*)(0xd800u + (unsigned int)row * 40u + column) & 15u;
+}
+
+static void check_syntax_colours(void)
+{
+    s64_editor_init(&editor);
+    document.kind = S64_DOCUMENT_KIND_8TML;
+    s64_ui_init(&document);
+    s64_ui_syntax_colours = 1u;
+    s64_ui_render(&editor);
+    append_text("# Heading\n- item\n**bold*", 19u);
+    if (cell_colour(1u, 8u) != COLOR_CYAN || cell_colour(2u, 0u) != COLOR_GREEN
+        || cell_colour(2u, 1u) != COLOR_WHITE || cell_colour(3u, 2u) != COLOR_WHITE) fail(20u);
+    append_char('*', 19u);
+    if (cell_colour(3u, 2u) != COLOR_YELLOW || cell_colour(3u, 7u) != COLOR_YELLOW) fail(21u);
+    if (!s64_editor_backspace(&editor)) fail(22u);
+    s64_ui_render_edit(&editor);
+    if (cell_colour(3u, 2u) != COLOR_WHITE) fail(22u);
+
+    s64_editor_toggle_word_wrap(&editor);
+    s64_ui_render(&editor);
+    if (cell_colour(1u, 0u) != COLOR_CYAN || cell_colour(2u, 0u) != COLOR_GREEN) fail(23u);
+    document.kind = S64_DOCUMENT_KIND_TEXT;
+    s64_ui_render(&editor);
+    if (cell_colour(1u, 0u) != COLOR_WHITE || cell_colour(2u, 0u) != COLOR_WHITE) fail(24u);
+
+    s64_editor_init(&editor);
+    document.kind = S64_DOCUMENT_KIND_8TML;
+    s64_ui_render(&editor);
+    append_text("1234567890123456789012345678901234567890# continuation\n"
+                "a **one** * **two**", 25u);
+    if (cell_colour(2u, 0u) != COLOR_WHITE || cell_colour(3u, 2u) != COLOR_YELLOW
+        || cell_colour(3u, 10u) != COLOR_WHITE || cell_colour(3u, 12u) != COLOR_YELLOW) {
+        fail(25u);
     }
 }
 
@@ -184,6 +225,18 @@ int main(void)
     s64_ui_render_cursor(&editor);
     checkpoint(0x49u);
 
+    s64_ui_message("Nothing selected");
+    s64_editor_left(&editor);
+    s64_ui_render_cursor(&editor);
+    checkpoint(0x4au);
+
+    s64_editor_right(&editor);
+    s64_ui_render_cursor(&editor);
+    s64_ui_message("Nothing selected");
+    append_char('6', 18u);
+    checkpoint(0x4bu);
+
+    check_syntax_colours();
     DIAG_PROGRESS = 0x50u;
     DIAG_RESULT = DIAG_PASS;
     for (;;) {

@@ -4,7 +4,7 @@ Use a clean checkout of the candidate commit to be released. Run hardware checks
 
 ## Build and capture the baseline
 
-1. Record `git rev-parse HEAD`, cc65 and VICE versions, firmware, PAL/NTSC, input devices and mouse settings, turbo settings, REU capacity and actual volume names.
+1. Use the [cc65 revision pinned by CI](../.github/actions/setup-cc65/action.yml) for candidate builds. Record `git rev-parse HEAD`, cc65 and VICE versions, firmware, PAL/NTSC, input devices and mouse settings, turbo settings, REU capacity and actual volume names. The older Ubuntu cc65 package reports V2.18 and can exceed the Editor overlay limits.
 2. Run `sh tools/validate.sh --host-only`. Force separate `make -B -C client STORAGE_ROOT=/sd/ independent-package` and `make -B -C client STORAGE_ROOT=/USB1/ independent-package` builds. Copy each complete `client/build/independent-package/SEE64YOU/` tree to its own local directory before rebuilding. Record SHA-256 for all ten files of each build, manifest checks and reported memory margins. Use the real USB mount name if it differs.
 3. Run `python3 tools/test_independent_programs_vice.py --rom-dir LOCAL_ROM_DIRECTORY --package-dir RETAINED_PACKAGE` for each retained tree. See [development and acceptance](LOCAL_TESTING.md).
 4. Start with idle BASIC. Back up the original app folder and confirm the fixture names are absent. Capture DOS contexts, drives, configuration, IRQ, turbo and colours. Verify the device reads back the exact candidate hashes before execution. Stop a USB run if any byte differs.

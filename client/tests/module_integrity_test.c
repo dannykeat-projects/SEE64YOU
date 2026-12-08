@@ -68,7 +68,7 @@ static void fixture(void)
     manifest.modules[1].cache_address = 0x050123UL;
     manifest.modules[1].byte_length = 513;
     manifest.modules[1].integrity = 0x6b785ab1UL;
-    manifest.modules[2].cache_address = 0xffff00UL;
+    manifest.modules[2].cache_address = S64_REU_RUNTIME_HEAP_END - 256UL;
     manifest.modules[2].cache_capacity = 256;
     manifest.modules[2].byte_length = 256;
     manifest.modules[2].integrity = 0x29058c73UL;
@@ -114,7 +114,7 @@ int main(void)
     assert(!s64_module_cache_verify(&manifest, 0)); assert(reads == 0); unverified();
     fixture(); manifest.modules[1].cache_state = S64_MODULE_CACHE_EMPTY;
     assert(!s64_module_cache_verify(&manifest, &system_state)); unverified();
-    fixture(); manifest.modules[0].cache_address = 0x1000000UL;
+    fixture(); manifest.modules[0].cache_address = S64_REU_RUNTIME_HEAP_END;
     assert(!s64_module_cache_verify(&manifest, &system_state)); assert(reads == 0); unverified();
     fixture(); manifest.modules[0].cache_address = 0xfffffcUL;
     assert(!s64_module_cache_verify(&manifest, &system_state)); assert(reads == 0); unverified();

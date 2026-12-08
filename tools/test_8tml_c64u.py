@@ -92,6 +92,8 @@ def main():
                         help="Run native DOS/source checks without shipping Editor UI runs")
     parser.add_argument("--source-benchmark", action="store_true",
                         help="With --storage-only, time 1/16/60 KiB native DOS open/save/reopen")
+    parser.add_argument("--status-check", action="store_true",
+                        help="With --storage-only, also verify status redraw and exact Save As in the shipping Editor")
     parser.add_argument("--multiformat", action="store_true",
                         help="Also test native 8SS/text storage and shipping recovery/Save As; not physical keys")
     parser.add_argument("--recovery-only", action="store_true",
@@ -111,6 +113,8 @@ def main():
         parser.error("--recovery-only requires --multiformat without --storage-only/--settings-only")
     if args.source_benchmark and not args.storage_only:
         parser.error("--source-benchmark requires --storage-only")
+    if args.status_check and not args.storage_only:
+        parser.error("--status-check requires --storage-only")
     if (args.publisher_acceptance or args.publisher_mouse) and (args.storage_only or args.settings_only or args.recovery_only):
         parser.error("Publisher checks require a full shipping acceptance run")
     if not 15 <= args.startup_timeout <= 1800:
@@ -274,6 +278,12 @@ def main():
     ftp = ftplib.FTP(args.host, timeout=20)
     ftp.login()
 
+    def refresh_ftp():
+        nonlocal ftp
+        ftp.close()
+        ftp = ftplib.FTP(args.host, timeout=20)
+        ftp.login()
+
     def fetch(path):
         buffer = io.BytesIO()
         ftp.retrbinary("RETR " + path, buffer.write)
@@ -357,6 +367,8 @@ def main():
             reserved.update(("T8LOAD" + label + ".8tml", "T8SAVE" + label + ".8tml"))
     if args.settings_only:
         reserved.add("8TML.KEY")
+    if args.status_check:
+        reserved.add("T8STATUS.8tml")
     fixture_names = {n.upper() for n in reserved - FILES}
     fixture_names.update(n + ".TMP" for n in tuple(fixture_names))
     fixture_names.update((n + ".BAK").upper() for n in reserved)
@@ -388,6 +400,10 @@ def main():
     def exitcheck(label):
         basic(label)
         if label == "clean-confirmed-exit":
+            if mem(0x2b, 4) == b"\x01\x08\x03\x08":
+                assert mem(0x0801, 2) == b"\0\0", \
+                    "Empty BASIC workspace still contains an application line link"
+                mark("editor-empty-basic-program-link")
             observed = [live(a) & 15 for a in (53280, 53281, 646)]
             state["editor_exit_colours"] = observed
             save()
@@ -430,7 +446,7 @@ def main():
             save()
         for name, data in candidate.items():
             put(folder + "/" + name, data)
-        if not args.storage_only or args.multiformat:
+        if not args.storage_only or args.multiformat or args.status_check:
             for path in originals:
                 if path.rsplit("/", 1)[-1].upper() in RECOVERY_NAMES + tuple(n + ".TMP" for n in RECOVERY_NAMES):
                     ftp.delete(path)
@@ -624,6 +640,7 @@ def main():
             keys(b"T")
             wait("8TML STORAGE TESTS PASSED", "native-storage-tests",
                  timeout=2400 if args.large_source or args.storage_only else 300 if args.multiformat else 70)
+            refresh_ftp()
             if args.multiformat:
                 wait("MULTIFORMAT STORAGE TESTS PASSED", "multiformat-native-tests")
                 for name, expected in {"M8NEWSS.8ss": b"", "M8NEWTXT.txt": b"",
@@ -671,6 +688,28 @@ def main():
                 mark("native-real-DOS-61440-byte-open-save-reopen-exact-source")
             (out / "native-storage-recovered.8tml").write_bytes(expected)
             mark("native-real-DOS-open-edit-save-metadata-CRLF-empty-filename-limit-injected-fault-recovery")
+            if args.status_check:
+                launch("SEE64YOU.PRG", "FILE EDIT SEARCH FORMAT")
+                keys(native("abc") + b"\x86")
+                wait("Nothing selected", "status-message-before-cursor")
+                keys(b"\x9d")
+                wait("Ln 00005 Col 00003", "status-restored-by-cursor")
+                keys(b"\x1d")
+                wait("Ln 00005 Col 00004", "status-cursor-at-eof")
+                keys(b"\x86")
+                wait("Nothing selected", "status-message-before-typing")
+                keys(native("x"))
+                updated = wait("Ln 00005 Col 00005", "status-restored-by-typing")
+                assert "ABCX" in updated
+                # Cross a full DOS block so this checks the shipping
+                # Editor's transfer workspace as well as the status row.
+                tail = b"0123456789" * 54
+                keys(tail)
+                wait("Ln 00005 Col 00545", "status-save-crosses-block")
+                save_exit("T8STATUS")
+                refresh_ftp()
+                assert fetch(docs_dir + "/T8STATUS.8tml") == EMPTY + b"abcx" + tail
+                mark("shipping-status-restores-after-arrow-and-typing-and-saves-exact-source")
             if not args.storage_only:
                 if args.publisher_acceptance:
                     from publisher_c64u_acceptance import run as publisher_acceptance
@@ -791,6 +830,7 @@ def main():
                     exitcheck("context-restore-exit")
                     state["dos_context_restored"] = True
                     save()
+                refresh_ftp()
                 known_temporary = {name.upper() for name in reserved}
                 known_temporary.update((name + ".tmp").upper() for name in reserved)
                 known_temporary.update((name + ".bak").upper() for name in reserved)

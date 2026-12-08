@@ -100,12 +100,17 @@ class ApiTests(unittest.TestCase):
 
 
 class ExitColourTests(unittest.TestCase):
-    def make_check(self, observed):
+    def make_check(self, observed, empty_program_link=None):
         state, save, mark = {}, Mock(), Mock()
         values = dict(zip((53280, 53281, 646), observed))
         values[53297] = 0
         ticks = iter((b"\0\0\0", b"\0\0\1"))
         def memory(address, length):
+            if address == 0x2b:
+                return (b"\x01\x08\x03\x08" if empty_program_link is not None
+                        else b"\x01\x08\x20\x08")
+            if address == 0x0801:
+                return empty_program_link
             return b"irq" if address == 0x314 else next(ticks)
         check = extract("exitcheck", dict(
             basic=Mock(), live=values.__getitem__, state=state, save=save,
@@ -127,6 +132,12 @@ class ExitColourTests(unittest.TestCase):
             check("clean-confirmed-exit")
         self.assertEqual(state["editor_exit_colours"], [0, 0, 1])
         save.assert_called_once_with()
+        mark.assert_not_called()
+
+    def test_empty_basic_workspace_rejects_a_stale_program_link(self):
+        check, _, _, mark = self.make_check([14, 6, 14], b"\x0b\x08")
+        with self.assertRaisesRegex(AssertionError, "application line link"):
+            check("clean-confirmed-exit")
         mark.assert_not_called()
 
 

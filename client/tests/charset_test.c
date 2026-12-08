@@ -66,12 +66,51 @@ static void test_newline_and_rejections(void)
     assert(!s64_charset_ascii_to_petscii(0x80u, &value));
 }
 
+static void test_full_decode_and_source_filter(void)
+{
+    uint8_t inverse[256];
+    uint16_t value;
+
+    for (value = 0u; value < 256u; ++value) inverse[value] = 0xFFu;
+    for (value = 0u; value < 128u; ++value) {
+        uint8_t petscii;
+        if (s64_charset_ascii_to_petscii((uint8_t)value, &petscii)) {
+            assert(inverse[petscii] == 0xFFu);
+            inverse[petscii] = (uint8_t)value;
+        }
+    }
+    for (value = 0u; value < 256u; ++value) {
+        uint8_t decoded;
+        uint8_t block = (uint8_t)value;
+        uint8_t ascii = (uint8_t)value;
+        uint8_t ascii_allowed = ascii == 9u || ascii == 10u || (ascii >= 32u && ascii <= 126u);
+        uint8_t expected_native;
+#ifdef S64_NATIVE_PETSCII
+        uint8_t wire = inverse[value];
+#else
+        uint8_t wire = (uint8_t)value;
+#endif
+        uint8_t allowed = wire == 9u || wire == 10u || (wire >= 32u && wire <= 126u);
+
+        assert(s64_charset_petscii_to_ascii((uint8_t)value, &decoded) == (inverse[value] != 0xFFu));
+        if (inverse[value] != 0xFFu) assert(decoded == inverse[value]);
+        assert(s64_charset_source_to_ascii(&block, 1u) == allowed);
+        if (allowed) assert(block == wire);
+        assert(s64_charset_source_from_ascii(&ascii, 1u) == ascii_allowed);
+        if (ascii_allowed) {
+            assert(s64_charset_ascii_to_native((uint8_t)value, &expected_native));
+            assert(ascii == expected_native);
+        }
+    }
+}
+
 int main(void)
 {
     test_printable_ascii_round_trip();
     test_letter_ranges();
     test_shifted_punctuation();
     test_newline_and_rejections();
+    test_full_decode_and_source_filter();
     puts("charset tests passed");
     return 0;
 }

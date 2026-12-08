@@ -181,6 +181,9 @@ static uint8_t s64_uci_flush_data(
     return 1u;
 }
 
+#ifdef __CC65__
+#pragma register-vars (push, on)
+#endif
 static S64UciResult execute_internal(
     const S64UciCommandPart* parts,
     uint8_t part_count,
@@ -195,7 +198,9 @@ static S64UciResult execute_internal(
     uint8_t byte;
     uint8_t consumer_failed = 0u;
     uint8_t status_invalid = 0u;
-    uint16_t i;
+    register const uint8_t* next;
+    register uint16_t remaining;
+    register uint8_t native_text;
     uint16_t stream_length;
     S64UciResult validation;
 #ifdef S64_INDEPENDENT_PUBLISHER
@@ -220,14 +225,18 @@ static S64UciResult execute_internal(
     }
 
     for (part = 0u; part < part_count; ++part) {
-        for (i = 0u; i < parts[part].length; ++i) {
-            byte = parts[part].data[i];
-            if ((parts[part].flags & S64_UCI_PART_NATIVE_TEXT) != 0u
+        next = parts[part].data;
+        remaining = parts[part].length;
+        native_text = parts[part].flags & S64_UCI_PART_NATIVE_TEXT;
+        while (remaining != 0u) {
+            byte = *next++;
+            if (native_text
                 && !s64_charset_native_to_ascii(byte, &byte)) {
                 S64_UCI_CONTROL = S64_UCI_ABORT;
                 return S64_UCI_PROTOCOL_ERROR;
             }
             S64_UCI_COMMAND = byte;
+            --remaining;
         }
     }
     S64_UCI_CONTROL = S64_UCI_PUSH_COMMAND;
@@ -287,6 +296,9 @@ packet_timeout:
     return S64_UCI_TIMEOUT;
 #endif
 }
+#ifdef __CC65__
+#pragma register-vars (pop)
+#endif
 
 S64UciResult s64_uci_execute(
     const S64UciCommandPart* parts, uint8_t part_count, S64UciReply* reply)

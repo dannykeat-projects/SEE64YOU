@@ -12,7 +12,7 @@ SCREEN_COLUMNS = 40
 DIAG_PASS = 0xA5
 DIAG_FAIL = 0x5A
 
-STAGES = (0x10, 0x20, 0x30, 0x40, 0x45, 0x46, 0x47, 0x48, 0x49)
+STAGES = (0x10, 0x20, 0x30, 0x40, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B)
 
 
 def screen_row(
@@ -77,8 +77,10 @@ EXPECTED[0x47] = (
 )
 EXPECTED[0x48] = (screen_row("12345", cursor=4, selected=range(1, 4)),) + (screen_row(),) * 4
 EXPECTED[0x49] = (screen_row("12345", cursor=5),) + (screen_row(),) * 4
+EXPECTED[0x4A] = (screen_row("12345", cursor=4),) + (screen_row(),) * 4
+EXPECTED[0x4B] = (screen_row("123456", cursor=6),) + (screen_row(),) * 4
 
-SELECTION_STATUS = {0x20: "WRP", 0x45: "WRP", 0x46: "WRP SEL", 0x48: "HOR SEL", 0x49: "HOR"}
+SELECTION_STATUS = {0x20: "WRP", 0x45: "WRP", 0x46: "WRP  SEL", 0x48: "HOR  SEL", 0x49: "HOR"}
 
 
 def read_body(monitor: ViceMonitor) -> tuple[bytes, ...]:
@@ -117,10 +119,18 @@ def require_stage(monitor: ViceMonitor, stage: int) -> None:
         )
     if stage in SELECTION_STATUS:
         expected_status = bytes(value | 0x80
-                                for value in SELECTION_STATUS[stage].ljust(7).encode("ascii"))
-        start = SCREEN_BASE + 24 * SCREEN_COLUMNS + 30
+                                for value in SELECTION_STATUS[stage].ljust(8).encode("ascii"))
+        start = SCREEN_BASE + 24 * SCREEN_COLUMNS + 31
         status = monitor.read_memory(start, start + len(expected_status) - 1)
         assert status == expected_status, (hex(stage), status, expected_status)
+    if stage in (0x4A, 0x4B):
+        start = SCREEN_BASE + 24 * SCREEN_COLUMNS
+        column = 5 if stage == 0x4A else 7
+        expected = f"LN 00001 COL {column:05d}"
+        status = monitor.read_memory(start, start + len(expected) - 1)
+        decoded = "".join(chr(value + 64 if value < 32 else value)
+                          for value in (byte & 127 for byte in status))
+        assert decoded == expected and all(byte & 128 for byte in status), (hex(stage), status, expected)
 
 
 def run(port: int, timeout: float) -> None:

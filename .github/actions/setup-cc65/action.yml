@@ -1,0 +1,22 @@
+name: Set up pinned cc65
+description: Build the C64 and simulator toolchain used for package validation
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        revision=e11fb5c39371046ebe25485f984f644c5a0d65d3
+        checksum=453c0f1b97b0a825d699394681e7d3339324266abef47670f4de1670f7e18634
+        toolchain=$(mktemp -d "$RUNNER_TEMP/see64you-cc65.XXXXXX")
+        archive="$toolchain/source.tar.gz"
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://codeload.github.com/cc65/cc65/tar.gz/$revision" --output "$archive"
+        printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check
+        tar --extract --gzip --file "$archive" --directory "$toolchain" --strip-components=1
+        export CC65_HOME="$toolchain"
+        make -C "$toolchain" -j2 "BUILD_ID=Git ${revision:0:8}" bin
+        make -C "$toolchain/libsrc" -j2 c64 sim6502
+        "$toolchain/bin/cl65" --version
+        echo "$toolchain/bin" >> "$GITHUB_PATH"
+        echo "CC65_HOME=$toolchain" >> "$GITHUB_ENV"

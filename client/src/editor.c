@@ -1,5 +1,8 @@
 #include "editor.h"
 #include "editor_internal.h"
+#ifdef S64_NATIVE_WORD_SCAN
+#define S64_NATIVE_WRAP_SCAN
+#endif
 #include "wrap.h"
 
 #include <stdint.h>
@@ -24,11 +27,14 @@ static unsigned char editor_scan[
     S64_EDITOR_SCAN_CHUNK + S64_EDITOR_SEARCH_QUERY_MAX - 1u
 ];
 #endif
-#define S64_CLIPBOARD_TRANSFER_SIZE S64_EDITOR_SCAN_CHUNK
+#define S64_CLIPBOARD_TRANSFER_SIZE ((unsigned int)sizeof(editor_scan))
 #endif
 
 unsigned int s64_editor_internal_line_start(const S64Buffer* buffer, unsigned int position)
 {
+#if defined(S64_REU_BUFFER) && defined(S64_INDEPENDENT_EDITOR)
+    return s64_buffer_line_start(buffer, position);
+#else
     while (position > 0u) {
         if (s64_buffer_char_at(buffer, position - 1u) == '\n') {
             break;
@@ -36,23 +42,12 @@ unsigned int s64_editor_internal_line_start(const S64Buffer* buffer, unsigned in
         --position;
     }
     return position;
+#endif
 }
 
 static unsigned int line_end(const S64Buffer* buffer, unsigned int position)
 {
-    unsigned int length = s64_buffer_length(buffer);
-
-    while (position < length && s64_buffer_char_at(buffer, position) != '\n') {
-        ++position;
-    }
-    return position;
-}
-
-static unsigned int wrapped_row_end(const S64Buffer* buffer, unsigned int start)
-{
-    unsigned char row[VIEW_COLUMNS + 1u];
-    unsigned int count = s64_buffer_read(buffer, start, row, sizeof(row));
-    return start + s64_wrap_width(row, (unsigned char)count);
+    return s64_buffer_find_byte(buffer, position, '\n');
 }
 
 static unsigned char next_wrapped_row_start(
@@ -61,16 +56,13 @@ static unsigned char next_wrapped_row_start(
     unsigned int* next
 )
 {
-    unsigned int end = wrapped_row_end(buffer, start);
-    unsigned int length = s64_buffer_length(buffer);
+    unsigned char row[VIEW_COLUMNS + 1u];
+    unsigned char count = (unsigned char)s64_buffer_read(buffer, start, row, sizeof(row));
+    unsigned char width = s64_wrap_width(row, count);
 
-    if (end - start == VIEW_COLUMNS) {
-        *next = end;
-        return 1u;
-    }
-    if (end < length) {
-        *next = end + (s64_buffer_char_at(buffer, end) == '\n');
-        if (*next == start) return 0u;
+    if (width == VIEW_COLUMNS || width < count) {
+        if (width != VIEW_COLUMNS && row[width] == '\n') ++width;
+        *next = start + width;
         return 1u;
     }
     return 0u;
@@ -90,13 +82,12 @@ static unsigned int wrapped_row_at(
 
 static unsigned int wrapped_cursor_end(const S64Buffer* buffer, unsigned int start)
 {
-    unsigned int end = wrapped_row_end(buffer, start);
-    if (end - start == VIEW_COLUMNS
-        || (end < s64_buffer_length(buffer)
-            && s64_buffer_char_at(buffer, end) != '\n' && end > start)) {
-        --end;
-    }
-    return end;
+    unsigned char row[VIEW_COLUMNS + 1u];
+    unsigned char count = (unsigned char)s64_buffer_read(buffer, start, row, sizeof(row));
+    unsigned char width = s64_wrap_width(row, count);
+
+    if (width == VIEW_COLUMNS || (width < count && row[width] != '\n')) --width;
+    return start + width;
 }
 
 static unsigned int previous_wrapped_row_start(
@@ -114,13 +105,24 @@ static unsigned int previous_wrapped_row_start(
 
 static unsigned int previous_word_start(const S64Editor* editor, unsigned int position);
 
+#ifdef S64_NATIVE_WORD_SCAN
+unsigned char __fastcall__ s64_editor_word_scan(unsigned int packed);
+#else
 static unsigned char is_word_char(unsigned char value)
 {
+#if defined(__CC65__) && defined(S64_NATIVE_PETSCII)
+    /* Native PETSCII letter cases differ only in bit 7. Digits and
+     * underscore must keep their exact values. */
+    return (unsigned char)((value & 0x7fu) - 0x41u) < 26u
+        || (unsigned char)(value - '0') < 10u || value == '_';
+#else
     return (value >= 'A' && value <= 'Z')
         || (value >= 'a' && value <= 'z')
         || (value >= '0' && value <= '9')
         || value == '_';
+#endif
 }
+#endif
 
 void s64_editor_internal_reset_preferred_column(S64Editor* editor)
 {
@@ -213,7 +215,7 @@ static unsigned char advance_wrapped_view(
 {
     unsigned int starts[VIEW_ROWS];
     unsigned int position = editor->view_start, next;
-    unsigned char slot = 0u, rows = 0u;
+    unsigned char slot, rows;
 
     starts[0] = position;
     slot = rows = reuse_wrapped_prefix(editor, starts);
@@ -411,7 +413,8 @@ static int find_forward_position(
         while (position <= last) {
             unsigned int starts = last - position + 1u;
             unsigned int read_count;
-            unsigned int i;
+            const unsigned char* match;
+            const unsigned char* end;
 
             if (starts > S64_EDITOR_SCAN_CHUNK) {
                 starts = S64_EDITOR_SCAN_CHUNK;
@@ -426,16 +429,14 @@ static int find_forward_position(
                 return 0;
             }
 
-            for (i = 0u; i < starts; ++i) {
-                unsigned int q = 0u;
-                while (q < query_length
-                    && editor_scan[i + q] == (unsigned char)query[q]) {
-                    ++q;
-                }
-                if (q == query_length) {
-                    *found = position + i;
+            end = editor_scan + starts;
+            match = editor_scan;
+            while ((match = memchr(match, (unsigned char)query[0], end - match)) != 0) {
+                if (query_length == 1u || memcmp(match, query, query_length) == 0) {
+                    *found = position + (unsigned int)(match - editor_scan);
                     return 1;
                 }
+                ++match;
             }
             position += starts;
         }
@@ -453,6 +454,9 @@ static int find_forward_position(
     return 0;
 }
 
+#if defined(__CC65__) && defined(S64_REU_BUFFER)
+#pragma register-vars (push, on)
+#endif
 static int find_backward_position(
     const S64Buffer* buffer,
     const char* query,
@@ -475,13 +479,15 @@ static int find_backward_position(
 
 #ifdef S64_REU_BUFFER
     if (query_length <= S64_EDITOR_SEARCH_QUERY_MAX) {
+        register unsigned char first = (unsigned char)query[0];
+
         for (;;) {
             unsigned int block_start = position >= S64_EDITOR_SCAN_CHUNK - 1u
                 ? position - (S64_EDITOR_SCAN_CHUNK - 1u)
                 : 0u;
             unsigned int starts = position - block_start + 1u;
             unsigned int read_count = starts + query_length - 1u;
-            unsigned int i = starts;
+            register unsigned char i = (unsigned char)starts;
 
             if (s64_buffer_read(
                     buffer,
@@ -493,13 +499,9 @@ static int find_backward_position(
             }
 
             while (i != 0u) {
-                unsigned int q = 0u;
                 --i;
-                while (q < query_length
-                    && editor_scan[i + q] == (unsigned char)query[q]) {
-                    ++q;
-                }
-                if (q == query_length) {
+                if (editor_scan[i] == first
+                    && (query_length == 1u || memcmp(editor_scan + i, query, query_length) == 0)) {
                     *found = block_start + i;
                     return 1;
                 }
@@ -527,6 +529,9 @@ static int find_backward_position(
 
     return 0;
 }
+#if defined(__CC65__) && defined(S64_REU_BUFFER)
+#pragma register-vars (pop)
+#endif
 
 static void select_range(S64Editor* editor, unsigned int start, unsigned int length)
 {
@@ -686,25 +691,17 @@ static int finish_history_result(
 int s64_editor_undo(S64Editor* editor)
 {
     S64HistoryState state;
-
-    return finish_history_result(editor, &state, s64_history_undo(
-            &editor->history,
-            &editor->buffer,
-            &state,
-            &editor->dirty
-        ));
+    signed char result = (signed char)s64_history_undo(
+        &editor->history, &editor->buffer, &state, &editor->dirty);
+    return finish_history_result(editor, &state, result);
 }
 
 int s64_editor_redo(S64Editor* editor)
 {
     S64HistoryState state;
-
-    return finish_history_result(editor, &state, s64_history_redo(
-            &editor->history,
-            &editor->buffer,
-            &state,
-            &editor->dirty
-        ));
+    signed char result = (signed char)s64_history_redo(
+        &editor->history, &editor->buffer, &state, &editor->dirty);
+    return finish_history_result(editor, &state, result);
 }
 
 void s64_editor_recalculate_position(S64Editor* editor)
@@ -727,8 +724,10 @@ void s64_editor_recalculate_position(S64Editor* editor)
         const unsigned char* next = editor_scan;
         const unsigned char* newline;
 
-        if (count > S64_EDITOR_SCAN_CHUNK) {
-            count = S64_EDITOR_SCAN_CHUNK;
+        /* Newline counting needs no query overlap, so the whole scan array
+         * can be read per transfer. */
+        if (count > sizeof(editor_scan)) {
+            count = (unsigned int)sizeof(editor_scan);
         }
         if (s64_buffer_read(
                 &editor->buffer,
@@ -799,7 +798,6 @@ void s64_editor_ensure_cursor_visible(S64Editor* editor)
     if (editor->word_wrap) {
         unsigned int cursor_row_start = wrapped_row_at(
             &editor->buffer, cursor_start, cursor);
-        unsigned int row_start;
         unsigned int previous;
 
         editor->view_column = 0u;
@@ -816,18 +814,11 @@ void s64_editor_ensure_cursor_visible(S64Editor* editor)
             return;
         }
 
-        /* Walk this logical line forward with two row pointers. Repeated
-         * backward lookups would rewrap its entire prefix for each row. */
-        row_start = cursor_start;
+        /* Rebuild from the logical line using the same bounded ring as
+         * forward navigation. */
         editor->view_start = cursor_start;
         editor->view_cursor_row = 0u;
-        while (row_start < cursor_row_start
-            && next_wrapped_row_start(&editor->buffer, row_start, &row_start)) {
-            if (editor->view_cursor_row < VIEW_ROWS - 1u)
-                ++editor->view_cursor_row;
-            else if (!next_wrapped_row_start(&editor->buffer, editor->view_start, &editor->view_start))
-                break;
-        }
+        (void)advance_wrapped_view(editor, cursor_row_start, 1u);
         for (row = editor->view_cursor_row + 1u; row < VIEW_ROWS; ++row) {
             previous = previous_wrapped_row_start(
                 &editor->buffer,
@@ -1055,6 +1046,51 @@ int s64_editor_delete(S64Editor* editor)
     return 1;
 }
 
+/* Navigation leaves the text unchanged, so the viewport start is still a
+ * valid wrap boundary. Avoid rewrapping the entire logical line for a key. */
+static void refresh_navigation_view(S64Editor* editor)
+{
+    unsigned int cursor = s64_buffer_cursor(&editor->buffer);
+
+    s64_wrap_cache_owner = 0;
+    if (!editor->word_wrap || cursor < editor->view_start
+        || !advance_wrapped_view(editor, cursor, 0u)) {
+        s64_editor_ensure_cursor_visible(editor);
+    }
+}
+
+static unsigned int wrapped_navigation_row(const S64Editor* editor, unsigned int cursor)
+{
+    unsigned int start = cursor - (editor->column - 1u);
+
+    if (editor->position_cursor == cursor) return cursor - editor->view_cursor_column;
+    if (editor->view_start > start && editor->view_start <= cursor) {
+        start = editor->view_start;
+    }
+    return wrapped_row_at(&editor->buffer, start, cursor);
+}
+
+static void step_cursor(S64Editor* editor, unsigned int cursor, unsigned int next)
+{
+    unsigned int row_start = 0u;
+    unsigned char same_row = 0u;
+
+    if (editor->word_wrap && editor->position_cursor == cursor) {
+        row_start = cursor - editor->view_cursor_column;
+        same_row = next < cursor ? next >= row_start
+            : next <= wrapped_cursor_end(&editor->buffer, row_start);
+    }
+    s64_buffer_move_cursor(&editor->buffer, next);
+    s64_editor_recalculate_position(editor);
+    s64_editor_internal_reset_preferred_column(editor);
+    update_selection_after_move(editor);
+    if (same_row) {
+        editor->view_cursor_column = (unsigned char)(next - row_start);
+    } else {
+        refresh_navigation_view(editor);
+    }
+}
+
 void s64_editor_left(S64Editor* editor)
 {
     unsigned int cursor = s64_buffer_cursor(&editor->buffer);
@@ -1062,11 +1098,7 @@ void s64_editor_left(S64Editor* editor)
     s64_history_break_coalesce(&editor->history);
 
     if (cursor > 0u) {
-        s64_buffer_move_cursor(&editor->buffer, cursor - 1u);
-        s64_editor_recalculate_position(editor);
-        s64_editor_internal_reset_preferred_column(editor);
-        update_selection_after_move(editor);
-        s64_editor_ensure_cursor_visible(editor);
+        step_cursor(editor, cursor, cursor - 1u);
     }
 }
 
@@ -1077,50 +1109,103 @@ void s64_editor_right(S64Editor* editor)
     s64_history_break_coalesce(&editor->history);
 
     if (cursor < s64_buffer_length(&editor->buffer)) {
-        s64_buffer_move_cursor(&editor->buffer, cursor + 1u);
-        s64_editor_recalculate_position(editor);
-        s64_editor_internal_reset_preferred_column(editor);
-        update_selection_after_move(editor);
-        s64_editor_ensure_cursor_visible(editor);
+        step_cursor(editor, cursor, cursor + 1u);
     }
 }
 
-void s64_editor_up(S64Editor* editor)
+static void move_wrapped_vertical(S64Editor* editor, unsigned int row,
+    unsigned int end, unsigned int column, unsigned char down)
+{
+    unsigned int cursor = row + column;
+    unsigned char known = editor->position_cursor == s64_buffer_cursor(&editor->buffer);
+    unsigned char view_row = editor->view_cursor_row;
+
+    if (cursor > end) cursor = end;
+    s64_buffer_move_cursor(&editor->buffer, cursor);
+    s64_editor_recalculate_position(editor);
+    update_selection_after_move(editor);
+    if (known) {
+        if (down) {
+            if (view_row < VIEW_ROWS - 1u) ++view_row;
+            else if (!next_wrapped_row_start(&editor->buffer, editor->view_start, &editor->view_start))
+                goto rebuild;
+        } else if (view_row) {
+            --view_row;
+        } else {
+            editor->view_start = row;
+        }
+        editor->view_cursor_row = view_row;
+        editor->view_cursor_column = (unsigned char)(cursor - row);
+        return;
+    }
+rebuild:
+    refresh_navigation_view(editor);
+}
+
+static void move_page(S64Editor* editor, void (*step)(S64Editor*));
+
+#ifdef __CC65__
+#pragma register-vars (push, on)
+#endif
+static void editor_up(register S64Editor* editor, unsigned char page)
 {
     unsigned int cursor = s64_buffer_cursor(&editor->buffer);
     unsigned int current_start;
     unsigned int previous_end;
     unsigned int previous_start;
     unsigned int desired_column;
+    unsigned int line_start;
+    unsigned int current_row;
+    unsigned int previous_row;
 
     s64_history_break_coalesce(&editor->history);
 
     if (editor->word_wrap) {
-        unsigned int logical_column = editor->column - 1u;
-        unsigned int current_row = wrapped_row_at(
-            &editor->buffer, cursor - logical_column, cursor);
-        unsigned int previous_row;
-        unsigned int previous_end;
+        line_start = cursor - (editor->column - 1u);
+        current_row = wrapped_navigation_row(editor, cursor);
 
-        if (current_row == 0u) {
-            return;
-        }
+        if (current_row == 0u) return;
 
         desired_column = preferred_column(editor, cursor, current_row);
-        previous_row = previous_wrapped_row_start(&editor->buffer, current_row);
+        if (page) {
+            previous_row = current_row;
+            if (editor->position_cursor == cursor) {
+                if (editor->view_cursor_row == VIEW_ROWS - 1u) {
+                    previous_row = editor->view_start;
+                } else if (current_row - line_start >= 1024u) {
+                    /* One forward pass keeps the preceding row starts
+                     * when the page stays inside this logical line. */
+                    previous_start = editor->view_start;
+                    editor->view_start = line_start;
+                    s64_wrap_cache_owner = 0;
+                    if (advance_wrapped_view(editor, current_row, 1u)) {
+                        previous_row = editor->view_start;
+                    } else {
+                        editor->view_start = previous_start;
+                    }
+                }
+            }
+            if (previous_row == current_row) {
+                move_page(editor, s64_editor_up);
+                return;
+            }
+            editor->view_cursor_row = 0u;
+        } else if (current_row > line_start) {
+            if (editor->view_start > line_start && editor->view_start < current_row)
+                line_start = editor->view_start;
+            previous_row = wrapped_row_at(&editor->buffer, line_start, current_row - 1u);
+        } else {
+            previous_row = previous_wrapped_row_start(&editor->buffer, current_row);
+        }
         previous_end = wrapped_cursor_end(&editor->buffer, previous_row);
-        s64_buffer_move_cursor(
-            &editor->buffer,
-            previous_row + desired_column > previous_end
-                ? previous_end
-                : previous_row + desired_column
-        );
-        s64_editor_recalculate_position(editor);
-        update_selection_after_move(editor);
-        s64_editor_ensure_cursor_visible(editor);
+        move_wrapped_vertical(editor, previous_row, previous_end, desired_column, 0u);
         return;
     }
 
+    if (page) {
+        move_page(editor, s64_editor_up);
+        return;
+    }
     current_start = s64_editor_internal_line_start(&editor->buffer, cursor);
     if (current_start == 0u) {
         return;
@@ -1140,6 +1225,14 @@ void s64_editor_up(S64Editor* editor)
     update_selection_after_move(editor);
     s64_editor_ensure_cursor_visible(editor);
 }
+#ifdef __CC65__
+#pragma register-vars (pop)
+#endif
+
+void s64_editor_up(S64Editor* editor)
+{
+    editor_up(editor, 0u);
+}
 
 void s64_editor_down(S64Editor* editor)
 {
@@ -1153,9 +1246,7 @@ void s64_editor_down(S64Editor* editor)
     s64_history_break_coalesce(&editor->history);
 
     if (editor->word_wrap) {
-        unsigned int logical_column = editor->column - 1u;
-        unsigned int current_row = wrapped_row_at(
-            &editor->buffer, cursor - logical_column, cursor);
+        unsigned int current_row = wrapped_navigation_row(editor, cursor);
         unsigned int next_row;
         unsigned int next_end;
 
@@ -1165,15 +1256,7 @@ void s64_editor_down(S64Editor* editor)
 
         desired_column = preferred_column(editor, cursor, current_row);
         next_end = wrapped_cursor_end(&editor->buffer, next_row);
-        s64_buffer_move_cursor(
-            &editor->buffer,
-            next_row + desired_column > next_end
-                ? next_end
-                : next_row + desired_column
-        );
-        s64_editor_recalculate_position(editor);
-        update_selection_after_move(editor);
-        s64_editor_ensure_cursor_visible(editor);
+        move_wrapped_vertical(editor, next_row, next_end, desired_column, 1u);
         return;
     }
 
@@ -1203,11 +1286,22 @@ void s64_editor_home(S64Editor* editor)
     unsigned int cursor = s64_buffer_cursor(&editor->buffer);
 
     s64_history_break_coalesce(&editor->history);
-    s64_buffer_move_cursor(&editor->buffer, s64_editor_internal_line_start(&editor->buffer, cursor));
+    s64_buffer_move_cursor(&editor->buffer, editor->position_cursor == cursor
+        ? cursor - (editor->column - 1u)
+        : s64_editor_internal_line_start(&editor->buffer, cursor));
     s64_editor_recalculate_position(editor);
     s64_editor_internal_reset_preferred_column(editor);
     update_selection_after_move(editor);
     s64_editor_ensure_cursor_visible(editor);
+}
+
+static void move_cursor_to_boundary(S64Editor* editor, unsigned int position)
+{
+    s64_buffer_move_cursor(&editor->buffer, position);
+    s64_editor_recalculate_position(editor);
+    s64_editor_internal_reset_preferred_column(editor);
+    update_selection_after_move(editor);
+    refresh_navigation_view(editor);
 }
 
 void s64_editor_end(S64Editor* editor)
@@ -1215,41 +1309,104 @@ void s64_editor_end(S64Editor* editor)
     unsigned int cursor = s64_buffer_cursor(&editor->buffer);
 
     s64_history_break_coalesce(&editor->history);
-    s64_buffer_move_cursor(&editor->buffer, line_end(&editor->buffer, cursor));
-    s64_editor_recalculate_position(editor);
-    s64_editor_internal_reset_preferred_column(editor);
-    update_selection_after_move(editor);
-    s64_editor_ensure_cursor_visible(editor);
+    move_cursor_to_boundary(editor, line_end(&editor->buffer, cursor));
 }
 
-void s64_editor_page_up(S64Editor* editor)
+#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
+#pragma code-name (push, "CODE")
+#endif
+/* The step target remains in the active MODEL overlay throughout the loop. */
+static void move_page(S64Editor* editor, void (*step)(S64Editor*))
 {
     unsigned char i;
 
     for (i = 0u; i < VIEW_ROWS - 1u; ++i) {
         unsigned int before = s64_buffer_cursor(&editor->buffer);
-        s64_editor_up(editor);
+        step(editor);
         if (s64_buffer_cursor(&editor->buffer) == before) {
             break;
         }
     }
+}
+#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
+#pragma code-name (pop)
+#endif
+
+void s64_editor_page_up(S64Editor* editor)
+{
+    editor_up(editor, 1u);
 }
 
 void s64_editor_page_down(S64Editor* editor)
 {
-    unsigned char i;
-
-    for (i = 0u; i < VIEW_ROWS - 1u; ++i) {
-        unsigned int before = s64_buffer_cursor(&editor->buffer);
-        s64_editor_down(editor);
-        if (s64_buffer_cursor(&editor->buffer) == before) {
-            break;
-        }
-    }
+    move_page(editor, s64_editor_down);
 }
+
+#ifdef S64_REU_BUFFER
+enum {
+    WORD_FORWARD_SEPARATOR = 0u,
+    WORD_FORWARD_WORD = 1u,
+    WORD_BACKWARD_SEPARATOR = 2u,
+    WORD_BACKWARD_WORD = 3u
+};
+#ifdef __CC65__
+#pragma register-vars (push, on)
+#endif
+static unsigned int word_run_end(
+    const S64Buffer* buffer, unsigned int position, unsigned char mode
+)
+{
+    unsigned char reverse = mode >> 1;
+    unsigned int boundary = reverse ? 0u : s64_buffer_length(buffer);
+    unsigned int start;
+    register unsigned char count, index;
+#ifdef S64_NATIVE_WORD_SCAN
+    unsigned int scan_mode = (unsigned int)mode << 8;
+#else
+    unsigned char word = mode & 1u;
+    register unsigned char value;
+#endif
+
+    while (position != boundary) {
+        start = reverse ? position : boundary - position;
+        count = start > sizeof(editor_scan) ? sizeof(editor_scan) : (unsigned char)start;
+        start = reverse ? position - count : position;
+        if (s64_buffer_read(buffer, start, editor_scan, count) != count) break;
+#ifdef S64_NATIVE_WORD_SCAN
+        index = s64_editor_word_scan(scan_mode | count);
+        if (index != count) return start + index + reverse;
+        position = reverse ? start : start + count;
+#else
+        if (reverse) {
+            index = count;
+            while (index) {
+                value = editor_scan[index - 1u];
+                if (is_word_char(value) != word) return start + index;
+                --index;
+            }
+            position = start;
+        } else {
+            for (index = 0u; index < count; ++index) {
+                value = editor_scan[index];
+                if (is_word_char(value) != word) return start + index;
+            }
+            position = start + count;
+        }
+#endif
+    }
+    return position;
+}
+#ifdef __CC65__
+#pragma register-vars (pop)
+#endif
+#endif
 
 static unsigned int previous_word_start(const S64Editor* editor, unsigned int position)
 {
+#ifdef S64_REU_BUFFER
+    position = word_run_end(&editor->buffer, position, WORD_BACKWARD_SEPARATOR);
+    return word_run_end(&editor->buffer, position, WORD_BACKWARD_WORD);
+#else
     while (position > 0u && !is_word_char(s64_buffer_char_at(&editor->buffer, position - 1u))) {
         --position;
     }
@@ -1258,6 +1415,7 @@ static unsigned int previous_word_start(const S64Editor* editor, unsigned int po
     }
 
     return position;
+#endif
 }
 
 void s64_editor_word_left(S64Editor* editor)
@@ -1268,35 +1426,59 @@ void s64_editor_word_left(S64Editor* editor)
     s64_history_break_coalesce(&editor->history);
 
     position = previous_word_start(editor, position);
+    if (s64_buffer_read_error(&editor->buffer)) return;
 
-    s64_buffer_move_cursor(&editor->buffer, position);
-    s64_editor_recalculate_position(editor);
-    s64_editor_internal_reset_preferred_column(editor);
-    update_selection_after_move(editor);
-    s64_editor_ensure_cursor_visible(editor);
+    move_cursor_to_boundary(editor, position);
 }
 
-void s64_editor_word_right(S64Editor* editor)
+#ifdef __CC65__
+#pragma register-vars (push, on)
+#endif
+void s64_editor_word_right(register S64Editor* editor)
 {
     unsigned int cursor = s64_buffer_cursor(&editor->buffer);
+#ifdef S64_REU_BUFFER
+    unsigned int position;
+    register unsigned int word_end;
+    register unsigned int run;
+#else
     unsigned int position = cursor;
     unsigned int length = s64_buffer_length(&editor->buffer);
+#endif
 
     s64_history_break_coalesce(&editor->history);
 
+#ifdef S64_REU_BUFFER
+    word_end = word_run_end(&editor->buffer, cursor, WORD_FORWARD_WORD);
+    position = word_run_end(&editor->buffer, word_end, WORD_FORWARD_SEPARATOR);
+    if (s64_buffer_read_error(&editor->buffer)) return;
+
+    if (editor->position_cursor == cursor) {
+        run = word_end - cursor;
+        /* The scanned word has no spaces or newlines. Its rows keep the
+         * current alignment. Leave a full screen for its tail and the
+         * following separator. Only the separator can change the line. */
+        if (run >= VIEW_ROWS * VIEW_COLUMNS && editor->word_wrap) {
+            editor->view_start = word_end - VIEW_ROWS * VIEW_COLUMNS
+                - (run + editor->view_cursor_column) % VIEW_COLUMNS;
+        }
+        editor->position_cursor = word_end;
+        editor->column += run;
+    }
+#else
     while (position < length && is_word_char(s64_buffer_char_at(&editor->buffer, position))) {
         ++position;
     }
     while (position < length && !is_word_char(s64_buffer_char_at(&editor->buffer, position))) {
         ++position;
     }
+#endif
 
-    s64_buffer_move_cursor(&editor->buffer, position);
-    s64_editor_recalculate_position(editor);
-    s64_editor_internal_reset_preferred_column(editor);
-    update_selection_after_move(editor);
-    s64_editor_ensure_cursor_visible(editor);
+    move_cursor_to_boundary(editor, position);
 }
+#ifdef __CC65__
+#pragma register-vars (pop)
+#endif
 
 #ifndef S64_REU_BUFFER
 int s64_editor_go_to_line(S64Editor* editor, unsigned int line_number)
@@ -1341,9 +1523,12 @@ int s64_editor_go_to_line(S64Editor* editor, unsigned int line_number)
 #else
 int s64_editor_go_to_line(S64Editor* editor, unsigned int line_number)
 {
-    unsigned int position;
-    unsigned int current_line;
+    unsigned int position = 0u;
+    unsigned int current_line = 1u;
     unsigned int length = s64_buffer_length(&editor->buffer);
+    unsigned int count;
+    const unsigned char* next;
+    const unsigned char* end;
 
     s64_history_break_coalesce(&editor->history);
 
@@ -1351,49 +1536,47 @@ int s64_editor_go_to_line(S64Editor* editor, unsigned int line_number)
         return 0;
     }
 
-    if (line_number == 1u) {
-        position = 0u;
-    } else if (editor->position_cursor != POSITION_INVALID
-        && editor->line > 0u) {
+    if (line_number != 1u && editor->position_cursor == s64_buffer_cursor(&editor->buffer)) {
         current_line = editor->line;
-        position = s64_editor_internal_line_start(
-            &editor->buffer,
-            s64_buffer_cursor(&editor->buffer)
-        );
+        position = editor->position_cursor - (editor->column - 1u);
+    }
 
-        while (current_line < line_number) {
-            position = s64_buffer_find_byte(&editor->buffer, position, '\n');
-            if (position >= length) {
+    if (current_line > line_number && position != 0u) {
+        --position; /* Skip the newline that ends the preceding line. */
+        while (position != 0u) {
+            count = position > sizeof(editor_scan) ? sizeof(editor_scan) : position;
+            position -= count;
+            if (s64_buffer_read(&editor->buffer, position, editor_scan, count) != count)
                 return 0;
+            next = editor_scan + count;
+            while (next != editor_scan) {
+                if (*--next == '\n' && --current_line == line_number) {
+                    position += (unsigned int)(next - editor_scan) + 1u;
+                    goto located;
+                }
             }
-            ++position;
-            ++current_line;
-        }
-
-        while (current_line > line_number) {
-            if (position == 0u) {
-                return 0;
-            }
-            position = s64_editor_internal_line_start(
-                &editor->buffer,
-                position - 1u
-            );
-            --current_line;
-        }
-    } else {
-        current_line = 1u;
-        position = 0u;
-        while (current_line < line_number) {
-            position = s64_buffer_find_byte(&editor->buffer, position, '\n');
-            if (position >= length) {
-                return 0;
-            }
-            ++position;
-            ++current_line;
         }
     }
 
-    if (!s64_buffer_move_cursor(&editor->buffer, position)) {
+    /* One block can contain several target line boundaries. */
+    while (current_line < line_number && position < length) {
+        count = length - position;
+        if (count > sizeof(editor_scan)) count = sizeof(editor_scan);
+        if (s64_buffer_read(&editor->buffer, position, editor_scan, count) != count) {
+            return 0;
+        }
+        end = editor_scan + count;
+        next = editor_scan;
+        while (current_line < line_number && (next = memchr(next, '\n', end - next)) != 0) {
+            ++next;
+            ++current_line;
+        }
+        position += next == 0 ? count : (unsigned int)(next - editor_scan);
+    }
+
+located:
+    if (current_line != line_number || s64_buffer_read_error(&editor->buffer)
+        || !s64_buffer_move_cursor(&editor->buffer, position)) {
         return 0;
     }
 
@@ -1423,12 +1606,13 @@ int s64_editor_find_next(S64Editor* editor, const char* query, unsigned char wra
         : s64_buffer_cursor(&editor->buffer);
 
     if (!find_forward_position(&editor->buffer, query, query_length, start, &found)) {
-        if (!wrap || start == 0u
+        if (s64_buffer_read_error(&editor->buffer) || !wrap || start == 0u
             || !find_forward_position(&editor->buffer, query, query_length, 0u, &found)) {
             return 0;
         }
     }
 
+    if (s64_buffer_read_error(&editor->buffer)) return 0;
     select_range(editor, found, query_length);
     return 1;
 }
@@ -1449,30 +1633,27 @@ int s64_editor_find_previous(S64Editor* editor, const char* query, unsigned char
         : s64_buffer_cursor(&editor->buffer);
 
     if (!find_backward_position(&editor->buffer, query, query_length, before, &found)) {
-        if (!wrap || before == length
+        if (s64_buffer_read_error(&editor->buffer) || !wrap || before == length
             || !find_backward_position(&editor->buffer, query, query_length, length, &found)) {
             return 0;
         }
     }
 
+    if (s64_buffer_read_error(&editor->buffer)) return 0;
     select_range(editor, found, query_length);
     return 1;
 }
 
-static int replace_selection_core(
-    S64Editor* editor,
-    const char* replacement,
-    unsigned int replacement_length,
-    unsigned char record_history
-)
+int s64_editor_replace_selection(S64Editor* editor, const char* replacement)
 {
     unsigned int i;
+    unsigned int replacement_length;
     unsigned int start;
     unsigned int end;
     unsigned int selected;
-    unsigned char captured = 0u;
+    unsigned char captured;
 
-    if (!s64_editor_has_selection(editor)) {
+    if (!text_length(replacement, &replacement_length) || !s64_editor_has_selection(editor)) {
         return 0;
     }
 
@@ -1483,9 +1664,7 @@ static int replace_selection_core(
         return 0;
     }
 
-    if (record_history) {
-        captured = s64_editor_internal_history_begin(editor, start, end);
-    }
+    captured = s64_editor_internal_history_begin(editor, start, end);
 
     if (!delete_selection(editor)) {
         if (captured) {
@@ -1499,34 +1678,19 @@ static int replace_selection_core(
             if (captured) {
                 s64_history_reset(&editor->history);
             }
+            /* delete_selection already proved the prefix before `start`;
+             * a partial replacement only rebuilds position state from it. */
+            finish_content_edit(editor);
             return 0;
         }
     }
 
     finish_content_edit(editor);
-    if (record_history) {
-        s64_editor_internal_history_commit(editor, replacement_length, 0u, captured);
-    }
+    s64_editor_internal_history_commit(editor, replacement_length, 0u, captured);
     return 1;
 }
 
-int s64_editor_replace_selection(S64Editor* editor, const char* replacement)
-{
-    unsigned int replacement_length;
-
-    if (!text_length(replacement, &replacement_length)) {
-        return 0;
-    }
-
-    return replace_selection_core(
-        editor,
-        replacement,
-        replacement_length,
-        1u
-    );
-}
-
-int s64_editor_replace_all(
+S64ReplaceResult s64_editor_replace_all(
     S64Editor* editor,
     const char* query,
     const char* replacement,
@@ -1539,8 +1703,9 @@ int s64_editor_replace_all(
     unsigned int position = 0u;
     unsigned int found;
     unsigned int length = s64_buffer_length(&editor->buffer);
+    unsigned int remaining;
     unsigned long final_length;
-    unsigned char captured = 0u;
+    unsigned char captured;
 
     if (replacements != 0) {
         *replacements = 0u;
@@ -1548,13 +1713,14 @@ int s64_editor_replace_all(
 
     if (!text_length(query, &query_length) || query_length == 0u
         || !text_length(replacement, &replacement_length)) {
-        return 0;
+        return S64_REPLACE_REFUSED;
     }
 
     while (find_forward_position(&editor->buffer, query, query_length, position, &found)) {
         ++count;
         position = found + query_length;
     }
+    if (s64_buffer_read_error(&editor->buffer)) return S64_REPLACE_INTERRUPTED;
 
     final_length = (unsigned long)length;
     if (replacement_length >= query_length) {
@@ -1566,31 +1732,29 @@ int s64_editor_replace_all(
     }
 
     if (final_length > (unsigned long)S64_BUFFER_CAPACITY) {
-        return 0;
+        return S64_REPLACE_REFUSED;
     }
 
     if (count == 0u) {
-        return 1;
+        return S64_REPLACE_OK;
     }
 
     captured = s64_editor_internal_history_begin(editor, 0u, length);
     position = 0u;
-    while (find_forward_position(&editor->buffer, query, query_length, position, &found)) {
-        select_range(editor, found, query_length);
-        if (!replace_selection_core(
-                editor,
-                replacement,
-                replacement_length,
-                0u
-            )) {
-            if (captured) {
-                s64_history_reset(&editor->history);
-            }
-            return 0;
+    /* Intermediate matches never reach the UI. Rebuild position and wrapping
+     * once, after the last replacement or after a failure. */
+    for (remaining = count; remaining != 0u; --remaining) {
+        if (!find_forward_position(&editor->buffer, query, query_length, position, &found)
+            || !s64_buffer_delete_range(&editor->buffer, found, found + query_length)
+            || !s64_buffer_insert_bytes(&editor->buffer, (const unsigned char*)replacement,
+                replacement_length)) {
+            goto failed;
         }
         position = s64_buffer_cursor(&editor->buffer);
     }
 
+    editor->position_cursor = POSITION_INVALID;
+    finish_content_edit(editor);
     s64_editor_internal_history_commit(
         editor,
         s64_buffer_length(&editor->buffer),
@@ -1601,7 +1765,14 @@ int s64_editor_replace_all(
     if (replacements != 0) {
         *replacements = count;
     }
-    return 1;
+    return S64_REPLACE_OK;
+
+failed:
+    if (replacements != 0) *replacements = count - remaining;
+    s64_history_reset(&editor->history);
+    editor->position_cursor = POSITION_INVALID;
+    finish_content_edit(editor);
+    return S64_REPLACE_INTERRUPTED;
 }
 
 int s64_editor_point(
@@ -1833,6 +2004,9 @@ int s64_editor_paste(S64Editor* editor, const S64Clipboard* clipboard)
     }
 
 #ifdef S64_REU_BUFFER
+#ifdef S64_INDEPENDENT_EDITOR
+    if (!s64_buffer_prepare_insert(&editor->buffer)) goto paste_failed;
+#endif
     i = 0u;
     while (i < clipboard->length) {
         unsigned int count = clipboard->length - i;

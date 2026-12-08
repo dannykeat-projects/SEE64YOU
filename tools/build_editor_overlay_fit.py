@@ -556,7 +556,8 @@ def compile_editor_overlay_fit(
         flags.append("-DS64_REU_BUFFER=1")
     flags.append("-DS64_MANAGED_OVERLAY=1")
     if independent_editor:
-        flags.append("-DS64_INDEPENDENT_EDITOR=1")
+        flags += ["-DS64_INDEPENDENT_EDITOR=1", "-DS64_NATIVE_WORD_SCAN=1",
+                  "--asm-define", "S64_MODEL_OVERLAY=1"]
     groups = GROUPS
     bridges = BRIDGES
     if independent_editor:
@@ -574,34 +575,40 @@ def compile_editor_overlay_fit(
             "src/platform/module_transfer_stub.s",
         }
         sources = [source for source in sources if source not in retired]
+        sources += ["src/editor_word_scan.s", "src/editor_wrap_scan.s"]
         groups = {name: tuple(source for source in items
                               if source not in retired and source != "src/editor_format.c")
                   for name, items in GROUPS.items()}
         # Clipboard transfers are called by MODEL editing operations. Startup also initializes the
         # clipboard after the overlay registry is ready.
         groups["MODEL"] += ("src/clipboard.c",)
+        # Decode the saved startup state wherever its wire payload is decoded.
+        cold_entry = ("src/ui_exit.c",
+                   "src/platform/managed_editor_restore.c",
+                   "src/platform/application_state_editor_decode.c")
+        groups["MODEL"] = tuple(source for source in groups["MODEL"] if source not in cold_entry)
         # Use the existing PREP slot for formatting, retaining the four-asset
         # manifest and existing checked overlay entry/return mechanism.
+        groups["FILE"] = tuple(source for source in groups["FILE"] if source != "src/menu.c")
         # These entry/session helpers run after overlay bootstrap, outside the
         # typing path. Keep their state resident and use checked return bridges.
         groups["PUBLICATION"] += (
-            "src/editor_format.c", "src/platform/module_manifest.c",
+            "src/editor_format.c", "src/menu.c", "src/platform/module_manifest.c",
             "src/platform/application_state.c", "src/platform/managed_editor_state.c",
             "src/publisher/settings_session_revoke.c",
-        )
+        ) + cold_entry
         bridges = dict(BRIDGES)
+        del bridges["MODEL"]
         bridges["RUNTIME"] = (
             "s64_module_manifest_init", "s64_module_manifest_loadable",
             "s64_application_state_allocation",
             "s64_application_state_active",
         )
         bridges["PUBLICATION"] = (
-            "s64_application_state_decode_editor",
             "s64_editor_has_selection", "s64_editor_selection_start",
             "s64_editor_selection_end", "s64_editor_internal_line_start",
             "s64_editor_internal_history_begin", "s64_editor_internal_history_commit",
             "s64_editor_internal_restore_history_state",
-            "s64_editor_recalculate_position", "s64_editor_ensure_cursor_visible",
             "s64_managed_editor_state_revoke", "s64_system_state_set_mode",
             "s64_application_state_load_wire", "s64_session_journal_encode",
         )

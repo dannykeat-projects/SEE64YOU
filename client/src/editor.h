@@ -54,7 +54,13 @@ int s64_editor_go_to_line(S64Editor* editor, unsigned int line_number);
 int s64_editor_find_next(S64Editor* editor, const char* query, unsigned char wrap);
 int s64_editor_find_previous(S64Editor* editor, const char* query, unsigned char wrap);
 int s64_editor_replace_selection(S64Editor* editor, const char* replacement);
-int s64_editor_replace_all(
+typedef enum {
+    S64_REPLACE_REFUSED = 0,
+    S64_REPLACE_OK,
+    S64_REPLACE_INTERRUPTED
+} S64ReplaceResult;
+
+S64ReplaceResult s64_editor_replace_all(
     S64Editor* editor,
     const char* query,
     const char* replacement,

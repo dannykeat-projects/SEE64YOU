@@ -87,6 +87,8 @@ def run(*, folder, docs_dir, fetch, put, keys, native, wait, launch,
 
     def target(name, label):
         keys(b"2")
+        wait("[2] BROWSE SERVER", label + "-choose-target")
+        keys(b"2")
         wait("Select sets target; does not upload.", label + "-remote-list", timeout=180)
         keys(b"7")
         wait("REMOTE NAME:", label + "-remote-prompt")

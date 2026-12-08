@@ -43,8 +43,12 @@ def main():
                     "-o", str(binary)], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory(prefix="s64-native-8tml-") as directory:
         site = Path(directory) / "site"
-        shutil.copytree(ROOT / "site", site, ignore=shutil.ignore_patterns(
-            "config.php", "ENABLE_SETUP", "data", "pages", "posts", "tests"))
+        source_site = ROOT / "site"
+        ignore_root_entries = shutil.ignore_patterns(
+            "config.php", "ENABLE_SETUP", "data", "pages", "posts", "tests")
+        # Ignore the site's config file while retaining the Config class under lib/.
+        shutil.copytree(source_site, site, ignore=lambda path, names:
+                        ignore_root_entries(path, names) if Path(path) == source_site else ())
         key = secrets.token_hex(32)
         (site / "config.php").write_text("<?php return ['password_hash'=>'unused-test-hash',"
             "'token_secret'=>'" + secrets.token_hex(32) + "','direct_secret'=>'" + key + "'];\n")

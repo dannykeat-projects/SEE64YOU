@@ -5,6 +5,22 @@
 #include <string.h>
 
 #define S64_DOCUMENT_WIRE_CHUNK 64u
+#ifdef S64_INDEPENDENT_EDITOR
+#include "platform/dos.h"
+#if defined(S64_MANAGED_OVERLAY)
+#include "platform/basic_return.h"
+/* Save runs between startup and teardown and can reuse their workspace.
+ * The preserved BASIC return snapshot lives beyond this transfer buffer. */
+typedef char S64SaveWorkspaceFits[S64_BASIC_RETURN_WORKSPACE_SIZE - S64_DOS_WRITE_CHUNK + 1];
+#define write_chunk S64_BASIC_RETURN_WORKSPACE
+#else
+static uint8_t write_chunk[S64_DOS_WRITE_CHUNK];
+#endif
+#define WRITE_CHUNK_SIZE S64_DOS_WRITE_CHUNK
+#else
+#define write_chunk wire_chunk
+#define WRITE_CHUNK_SIZE S64_DOCUMENT_WIRE_CHUNK
+#endif
 
 static uint8_t wire_chunk[S64_DOCUMENT_WIRE_CHUNK];
 
@@ -569,6 +585,22 @@ static uint8_t source_byte(const S64Buffer* body, unsigned int position)
     return byte;
 }
 
+/* The native bytes and their wire equivalents occupy the same space. */
+static uint8_t read_wire_chunk(const S64Buffer* body, unsigned int offset,
+    uint8_t* bytes, unsigned int count)
+{
+    if (s64_buffer_read(body, offset, bytes, count) != count
+        || s64_buffer_read_error(body)) return 0u;
+#ifdef S64_INDEPENDENT_EDITOR
+    while (count > S64_DOCUMENT_WIRE_CHUNK) {
+        if (!s64_charset_source_to_ascii(bytes, S64_DOCUMENT_WIRE_CHUNK)) return 0u;
+        bytes += S64_DOCUMENT_WIRE_CHUNK;
+        count -= S64_DOCUMENT_WIRE_CHUNK;
+    }
+#endif
+    return s64_charset_source_to_ascii(bytes, (uint8_t)count);
+}
+
 static uint8_t source_valid(const S64Document* document)
 {
     const S64Buffer* body = document->body;
@@ -577,14 +609,15 @@ static uint8_t source_valid(const S64Document* document)
     unsigned int end;
     unsigned int position;
     unsigned int colon;
-    uint8_t byte;
+    unsigned int count;
     uint8_t version_key;
     uint8_t version_seen = 0u;
     uint8_t header_closed = 0u;
 
-    for (position = 0u; position < length; ++position) {
-        if (!s64_charset_native_to_ascii(s64_buffer_char_at(body, position), &byte)
-            || (byte != 9u && byte != 10u && (byte < 32u || byte > 126u))) return 0u;
+    for (position = 0u; position < length; position += count) {
+        count = length - position;
+        if (count > sizeof(wire_chunk)) count = sizeof(wire_chunk);
+        if (!read_wire_chunk(body, position, wire_chunk, count)) return 0u;
     }
     if (s64_buffer_read_error(body)) return 0u;
     if (document->kind == S64_DOCUMENT_KIND_8SS
@@ -650,15 +683,38 @@ void s64_document_wire_reader_init(S64DocumentWireReader* reader, S64Document* d
     reader->result = S64_DOCUMENT_OK;
 }
 
+static uint8_t append_ascii_source(S64DocumentWireReader* reader, uint8_t length)
+{
+    if (!s64_charset_source_from_ascii(wire_chunk, length)) {
+        reader->result = S64_DOCUMENT_INVALID_METADATA;
+        return 0u;
+    }
+    if (!s64_buffer_append(reader->document->body, wire_chunk, length)) {
+        reader->result = S64_DOCUMENT_SINK_ERROR;
+        return 0u;
+    }
+    return 1u;
+}
+
 uint8_t s64_document_wire_reader_write(const uint8_t* data, uint16_t length, void* context)
 {
     S64DocumentWireReader* reader = (S64DocumentWireReader*)context;
     uint16_t i;
     uint8_t byte;
-    uint8_t native;
+    uint8_t count;
     uint8_t used = 0u;
     if (reader == 0 || (length != 0u && data == 0)
         || reader->result != S64_DOCUMENT_OK) return 0u;
+    /* A normal LF chunk needs no newline translation. A trailing CR from the
+     * previous call still needs to be paired with a leading LF here. */
+    while (length != 0u && !reader->seen) {
+        count = length > sizeof(wire_chunk) ? sizeof(wire_chunk) : (uint8_t)length;
+        if (memchr(data, 13u, count) != 0) break;
+        memcpy(wire_chunk, data, count);
+        if (!append_ascii_source(reader, count)) return 0u;
+        data += count;
+        length -= count;
+    }
     for (i = 0u; i < length; ++i) {
         byte = data[i];
         if (byte == 10u && reader->seen) {
@@ -666,27 +722,13 @@ uint8_t s64_document_wire_reader_write(const uint8_t* data, uint16_t length, voi
             continue;
         }
         reader->seen = byte == 13u;
-        if (byte == 13u) byte = 10u;
-        if ((byte != 9u && byte != 10u && (byte < 32u || byte > 126u))
-            || !s64_charset_ascii_to_native(byte, &native)) {
-            reader->result = S64_DOCUMENT_INVALID_METADATA;
-            return 0u;
-        }
-        /* Reuse the synchronous codec workspace; do not allocate another buffer. */
-        wire_chunk[used++] = native;
+        wire_chunk[used++] = byte == 13u ? 10u : byte;
         if (used == S64_DOCUMENT_WIRE_CHUNK) {
-            if (!s64_buffer_append(reader->document->body, wire_chunk, used)) {
-                reader->result = S64_DOCUMENT_SINK_ERROR;
-                return 0u;
-            }
+            if (!append_ascii_source(reader, used)) return 0u;
             used = 0u;
         }
     }
-    if (used != 0u && !s64_buffer_append(reader->document->body, wire_chunk, used)) {
-        reader->result = S64_DOCUMENT_SINK_ERROR;
-        return 0u;
-    }
-    return 1u;
+    return used == 0u || append_ascii_source(reader, used);
 }
 
 S64DocumentResult s64_document_wire_reader_finish(S64DocumentWireReader* reader)
@@ -713,18 +755,15 @@ S64DocumentResult s64_document_write_wire(
     unsigned int offset = 0u;
     unsigned int length;
     uint16_t chunk;
-    uint16_t i;
     if (document == 0 || document->body == 0 || sink == 0)
         return S64_DOCUMENT_INVALID_ARGUMENT;
     if (!source_valid(document)) return S64_DOCUMENT_INVALID_METADATA;
     length = s64_buffer_length(document->body);
     while (offset < length) {
-        chunk = length - offset > S64_DOCUMENT_WIRE_CHUNK
-            ? S64_DOCUMENT_WIRE_CHUNK : (uint16_t)(length - offset);
-        for (i = 0u; i < chunk; ++i)
-            wire_chunk[i] = source_byte(document->body, offset + i);
-        if (s64_buffer_read_error(document->body)) return S64_DOCUMENT_SINK_ERROR;
-        if (!sink(wire_chunk, chunk, context)) return S64_DOCUMENT_SINK_ERROR;
+        chunk = length - offset > WRITE_CHUNK_SIZE
+            ? WRITE_CHUNK_SIZE : (uint16_t)(length - offset);
+        if (!read_wire_chunk(document->body, offset, write_chunk, chunk)
+            || !sink(write_chunk, chunk, context)) return S64_DOCUMENT_SINK_ERROR;
         offset += chunk;
     }
     return S64_DOCUMENT_OK;
