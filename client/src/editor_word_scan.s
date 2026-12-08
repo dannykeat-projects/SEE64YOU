@@ -11,7 +11,8 @@
 
 ; Fastcall: A counts the loaded bytes, X holds the expected word bit
 ; in bit 0 and the reverse flag in bit 1. Return the first mismatch
-; index, or the input count when all bytes match.
+; index, or the input count when all bytes match. The caller leaves
+; one spare byte after the loaded bytes.
 _s64_editor_word_scan:
     sta tmp1
     ldy #0
@@ -63,17 +64,21 @@ nonword:
     sec
     bcs classified
 
-; Contiguous forward letters can bypass the full classifier. CPY clears
-; carry on each continuing iteration, so ADC subtracts $41 modulo 256.
+; A zero terminator ends a forward letter run without checking the index
+; on each byte. A matching CMP clears carry, so ADC subtracts $41 modulo 256.
 forward_letters:
+    ldy tmp1
+    lda #0
+    sta _s64_editor_scan,y
+    tay
     clc
-next_letter:
+next_letters:
+.repeat 4
     lda _s64_editor_scan,y
     and #$7f
     adc #$bf
     cmp #26
-    bcs scan                    ; classify digits, underscore and separators
+    bcs scan                    ; digits, underscore, separators and terminator
     iny
-    cpy tmp1
-    bne next_letter
-    beq matched
+.endrepeat
+    bne next_letters            ; the terminator prevents Y from wrapping

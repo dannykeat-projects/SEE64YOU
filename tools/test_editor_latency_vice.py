@@ -68,6 +68,7 @@ static void check_word_scan(void)
     unsigned int byte;
     unsigned char mode;
     unsigned char word;
+    const unsigned int block = sizeof(s64_editor_scan) - 1u;
     unsigned int actual;
     unsigned char expected;
 
@@ -98,12 +99,18 @@ static void check_word_scan(void)
     s64_editor_scan[126] = 'Z';
     s64_editor_scan[127] = '9';
     s64_editor_scan[128] = '_';
-    if (s64_editor_word_scan(0x0100u | sizeof(s64_editor_scan)) != sizeof(s64_editor_scan)) {
+    if (s64_editor_word_scan(0x0100u | block) != block) {
         failure(28);
     }
-    s64_editor_scan[sizeof(s64_editor_scan) - 1] = '.';
-    if (s64_editor_word_scan(0x0100u | sizeof(s64_editor_scan)) != sizeof(s64_editor_scan) - 1) {
+    s64_editor_scan[block - 1u] = '.';
+    if (s64_editor_word_scan(0x0100u | block) != block - 1u) {
         failure(29);
+    }
+    s64_editor_scan[127] = 'a';
+    s64_editor_scan[128] = 'a';
+    s64_editor_scan[block - 1u] = 'a';
+    if (s64_editor_word_scan(0x0100u | block) != block || s64_editor_scan[block] != 0u) {
+        failure(30);
     }
 }
 

@@ -197,6 +197,19 @@ int main(void)
         && s64_buffer_read_error(&editor.buffer) && !s64_editor_has_selection(&editor)
         && s64_buffer_cursor(&editor.buffer) == 7u, "failed read must not trigger a reverse wrap");
 
+    s64_editor_init(&editor);
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)"alpha beta", 10u),
+        "word navigation fixture");
+    require(s64_buffer_move_cursor(&editor.buffer, 0u), "word navigation start");
+    s64_editor_document_loaded(&editor);
+    s64_editor_toggle_mark(&editor);
+    fail_document_read = 2u; /* The word read succeeds and the separator read fails. */
+    s64_editor_word_right(&editor);
+    require(s64_buffer_read_error(&editor.buffer) && editor.mark_mode
+        && editor.selection_anchor == 0u && !s64_editor_has_selection(&editor)
+        && s64_buffer_cursor(&editor.buffer) == 0u && editor.column == 1u,
+        "failed separator read leaves Word Right cursor and mark in place");
+
     puts("REU editor format fault-injection tests passed");
     return 0;
 }

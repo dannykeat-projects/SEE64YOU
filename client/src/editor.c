@@ -1357,7 +1357,6 @@ static unsigned int word_run_end(
 )
 {
     unsigned char reverse = mode >> 1;
-    unsigned int boundary = reverse ? 0u : s64_buffer_length(buffer);
     unsigned int start;
     register unsigned char count, index;
 #ifdef S64_NATIVE_WORD_SCAN
@@ -1367,11 +1366,20 @@ static unsigned int word_run_end(
     register unsigned char value;
 #endif
 
-    while (position != boundary) {
-        start = reverse ? position : boundary - position;
-        count = start > sizeof(editor_scan) ? sizeof(editor_scan) : (unsigned char)start;
-        start = reverse ? position - count : position;
-        if (s64_buffer_read(buffer, start, editor_scan, count) != count) break;
+    for (;;) {
+        start = position;
+#ifdef S64_NATIVE_WORD_SCAN
+        /* The native forward letter scan uses the spare byte as its terminator. */
+        count = sizeof(editor_scan) - 1u;
+#else
+        count = sizeof(editor_scan);
+#endif
+        if (reverse) {
+            if (position < count) count = (unsigned char)position;
+            start -= count;
+        }
+        count = (unsigned char)s64_buffer_read(buffer, start, editor_scan, count);
+        if (!count) return position;
 #ifdef S64_NATIVE_WORD_SCAN
         index = s64_editor_word_scan(scan_mode | count);
         if (index != count) return start + index + reverse;
@@ -1394,7 +1402,6 @@ static unsigned int word_run_end(
         }
 #endif
     }
-    return position;
 }
 #ifdef __CC65__
 #pragma register-vars (pop)
