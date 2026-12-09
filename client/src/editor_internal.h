@@ -27,5 +27,12 @@ void s64_editor_internal_restore_history_state(
     S64Editor* editor,
     const S64HistoryState* state
 );
+S64ReplaceResult s64_editor_replace_all_batched(
+    S64Editor* editor, const char* query, const char* replacement,
+    unsigned int* replacements
+);
+void s64_editor_internal_finish_replacements(
+    S64Editor* editor, unsigned char captured, unsigned char complete
+);
 
 #endif

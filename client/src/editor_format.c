@@ -5,6 +5,139 @@
 #include <string.h>
 #include "charset.h"
 
+static uint8_t bytes_match(const S64Buffer* buffer, unsigned int position,
+    const char* text, unsigned int length);
+
+#if defined(S64_REU_BUFFER) && (!defined(__CC65__) || defined(S64_INDEPENDENT_EDITOR))
+/* A null replacement counts matches. Otherwise, remaining starts at the
+ * preflight count and decreases only after a whole batch has been installed. */
+static int scan_replacements(
+    S64Buffer* buffer, const char* query, unsigned int query_length,
+    const char* replacement, unsigned int replacement_length,
+    unsigned int* remaining
+)
+{
+    unsigned char source[128], output[64];
+    unsigned char available, starts, consumed, produced, matches;
+    const unsigned char* next;
+    unsigned char batch;
+    unsigned int position = 0u;
+
+    while (!replacement || *remaining) {
+        if (query_length > sizeof(source)) {
+            if (query_length > s64_buffer_length(buffer) - position) break;
+            if (!bytes_match(buffer, position, query, query_length)) {
+                if (s64_buffer_read_error(buffer)) return 0;
+                ++position;
+                continue;
+            }
+            if (s64_buffer_read_error(buffer)) return 0;
+            goto matched_one;
+        }
+        batch = replacement && *remaining >= 8u && replacement_length <= sizeof(output)
+            && s64_buffer_free(buffer) >= sizeof(output);
+        available = (unsigned char)s64_buffer_read(buffer, position, source, sizeof(source));
+        if (available < query_length) return !replacement && !s64_buffer_read_error(buffer);
+        starts = (unsigned char)(available - query_length + 1u);
+        consumed = produced = matches = 0u;
+        while (consumed < starts) {
+            if (!batch) {
+                next = memchr(source + consumed, (unsigned char)query[0], starts - consumed);
+                if (!next) {
+                    consumed = starts;
+                    break;
+                }
+                consumed = (unsigned char)(next - source);
+            }
+            if (source[consumed] == (unsigned char)query[0]
+                && memcmp(source + consumed, query, query_length) == 0) {
+                if (replacement) {
+                    if (!batch) {
+                        position += consumed;
+                        goto matched_one;
+                    }
+                    if (produced + replacement_length > sizeof(output)) break;
+                    memcpy(output + produced, replacement, replacement_length);
+                    produced += replacement_length;
+                }
+                consumed += query_length;
+                ++matches;
+                if (replacement && matches == *remaining) break;
+            } else {
+                if (batch) {
+                    if (produced == sizeof(output)) break;
+                    output[produced++] = source[consumed];
+                }
+                ++consumed;
+            }
+        }
+        if (!replacement) {
+            *remaining += matches;
+        } else if (matches) {
+            /* Stage in the existing free gap before consuming any source
+             * bytes. A failed write leaves the original batch live. */
+            if (produced && (!s64_buffer_move_cursor(buffer, position)
+                || !s64_buffer_insert_bytes(buffer, output, produced))) return 0;
+            position += produced;
+            if (!s64_buffer_delete_range(buffer, position, position + consumed)) return 0;
+            *remaining -= matches;
+            continue;
+        }
+        position += consumed;
+        continue;
+
+matched_one:
+        if (replacement) {
+            if (!s64_buffer_delete_range(buffer, position, position + query_length)
+                || !s64_buffer_insert_bytes(buffer, (const unsigned char*)replacement,
+                    replacement_length)) return 0;
+            position = s64_buffer_cursor(buffer);
+            --*remaining;
+        } else {
+            position += query_length;
+            ++*remaining;
+        }
+    }
+    return !replacement || *remaining == 0u;
+}
+
+S64ReplaceResult s64_editor_replace_all_batched(
+    S64Editor* editor, const char* query, const char* replacement,
+    unsigned int* replacements
+)
+{
+    unsigned int query_length, replacement_length, remaining, length;
+    unsigned int count = 0u;
+    unsigned char captured, complete;
+    unsigned long final_length;
+
+    if (replacements) *replacements = 0u;
+    if (!query || !replacement) return S64_REPLACE_REFUSED;
+    query_length = strlen(query);
+    replacement_length = strlen(replacement);
+    if (!query_length || query_length > S64_BUFFER_CAPACITY
+        || replacement_length > S64_BUFFER_CAPACITY) return S64_REPLACE_REFUSED;
+    if (s64_buffer_read_error(&editor->buffer)) return S64_REPLACE_INTERRUPTED;
+    if (strcmp(query, replacement) == 0) return S64_REPLACE_UNCHANGED;
+    if (!scan_replacements(&editor->buffer, query, query_length, 0, 0u, &count))
+        return S64_REPLACE_INTERRUPTED;
+    if (!count) return S64_REPLACE_OK;
+
+    length = s64_buffer_length(&editor->buffer);
+    final_length = length - (unsigned long)count * query_length
+        + (unsigned long)count * replacement_length;
+    if (final_length > S64_BUFFER_CAPACITY) return S64_REPLACE_REFUSED;
+
+    captured = s64_editor_internal_history_begin(editor, 0u, length);
+    remaining = count;
+    complete = (unsigned char)scan_replacements(&editor->buffer, query, query_length,
+        replacement, replacement_length, &remaining);
+    s64_editor_internal_finish_replacements(editor, captured, complete);
+    if (replacements) *replacements = count - remaining;
+    return complete ? S64_REPLACE_OK : S64_REPLACE_INTERRUPTED;
+}
+#endif
+
 static uint8_t bytes_match(
     const S64Buffer* buffer,
     unsigned int position,

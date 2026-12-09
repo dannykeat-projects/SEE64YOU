@@ -18,6 +18,8 @@ The 8TML Format menu provides Bold, Italic, List, Link and Heading. **Heading** 
 
 RUN/STOP and File → Exit require confirmation even when the document is saved. A dirty document offers Save / Discard / Cancel; failures keep the Editor open.
 
+If a text prompt shows **Too long**, press DEL to shorten the entry or RUN/STOP to cancel. Return waits until the entry is corrected. Replace All displays **Replacing...** while it works. Supplying the same search and replacement text leaves the document and undo history intact.
+
 ## Persistence and safety
 
 The Editor saves on explicit command only; **no periodic autosave or idle-time disk write** occurs. Recovery snapshots live at the package root: `SEE64YOU.REC` (8TML), `SEE64YOU.8SS.REC` (8SS) and `SEE64YOU.TXT.REC` (text). A failed read must not destroy them. If multiple snapshot types exist, the Editor refuses an ambiguous recovery instead of choosing one. Unsaved new text is not automatically backed up. Save/Save As use checked storage and collision safeguards; completed temporary files may remain recoverable after a failed rename.

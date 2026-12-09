@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "editor.h"
+#include "editor_internal.h"
 #include "clipboard.h"
 #include "platform/reu.h"
 
@@ -64,12 +65,15 @@ static void require(int condition, const char* message)
 static void require_text(const S64Editor* editor, const char* expected)
 {
     unsigned int length = s64_buffer_length(&editor->buffer);
+    unsigned int start, count;
     unsigned char readback[64];
 
     require(length == strlen(expected), "remaining text has the expected length");
-    require(s64_buffer_read(&editor->buffer, 0u, readback, sizeof(readback)) == length,
-        "remaining text is readable");
-    require(memcmp(readback, expected, length) == 0, "remaining text content");
+    for (start = 0u; start < length; start += count) {
+        count = s64_buffer_read(&editor->buffer, start, readback, sizeof(readback));
+        require(count != 0u, "remaining text is readable");
+        require(memcmp(readback, expected + start, count) == 0, "remaining text content");
+    }
 }
 
 /* The failure path must mark the buffer dirty, clear the undo history and
@@ -92,6 +96,10 @@ int main(void)
 {
     S64Editor editor;
     unsigned int replacements;
+    unsigned int i;
+    char source[182] = ".";
+    char expanded[242] = ".";
+    char first_batch[242];
 
     memset(fake_reu, 0, sizeof(fake_reu));
 
@@ -209,6 +217,43 @@ int main(void)
         && editor.selection_anchor == 0u && !s64_editor_has_selection(&editor)
         && s64_buffer_cursor(&editor.buffer) == 0u && editor.column == 1u,
         "failed separator read leaves Word Right cursor and mark in place");
+
+    for (i = 0; i < 60u; ++i) {
+        memcpy(source + 1u + i * 3u, "ab ", 3u);
+        memcpy(expanded + 1u + i * 4u, "xyz ", 4u);
+    }
+    source[180] = expanded[240] = '\0'; /* End on the last match. */
+    s64_editor_init(&editor);
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)source, sizeof(source) - 2u),
+        "dense replacement fixture");
+    s64_editor_document_loaded(&editor);
+    require(s64_editor_replace_all_batched(&editor, "ab", "ab", &replacements) == S64_REPLACE_UNCHANGED
+        && replacements == 0u && !editor.dirty, "identical Replace All leaves the document clean");
+    require(s64_editor_replace_all_batched(&editor, "ab", "xyz", &replacements) == S64_REPLACE_OK
+        && replacements == 60u, "dense expansion includes matches crossing read boundaries");
+    require_text(&editor, expanded);
+    require(s64_editor_undo(&editor), "dense expansion is one undoable edit");
+    require_text(&editor, source);
+
+    memcpy(first_batch, expanded, 64u);
+    strcpy(first_batch + 64u, source + 48u);
+    s64_editor_init(&editor);
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)source, sizeof(source) - 2u),
+        "second staged replacement write-fault fixture");
+    s64_editor_document_loaded(&editor);
+    fail_document_store = 5u; /* Three gap moves, one committed batch, then a failed write. */
+    require(s64_editor_replace_all_batched(&editor, "ab", "xyz", &replacements) == S64_REPLACE_INTERRUPTED
+        && replacements == 16u, "failed second batch reports only the committed replacements");
+    require_text(&editor, first_batch);
+
+    s64_editor_init(&editor);
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)source, sizeof(source) - 2u),
+        "dense replacement write-fault fixture");
+    s64_editor_document_loaded(&editor);
+    fail_document_store = 4u; /* Three gap moves followed by the first staged batch. */
+    require(s64_editor_replace_all_batched(&editor, "ab", "xyz", &replacements) == S64_REPLACE_INTERRUPTED
+        && replacements == 0u, "failed staged write reports zero completed replacements");
+    require_text(&editor, source);
 
     puts("REU editor format fault-injection tests passed");
     return 0;

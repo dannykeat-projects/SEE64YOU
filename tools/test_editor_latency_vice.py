@@ -78,7 +78,7 @@ static void check_word_scan(void)
         s64_editor_scan[0] = (unsigned char)byte;
         for (mode = 0; mode < 4u; ++mode) {
             actual = s64_editor_word_scan(((unsigned int)mode << 8) | 1u);
-            expected = (mode & 1u) == word;
+            expected = ((mode & 1u) == word) ^ (mode >> 1);
             if (actual != expected) {
                 MAIL[3] = (unsigned char)byte;
                 MAIL[4] = mode;
@@ -92,7 +92,7 @@ static void check_word_scan(void)
     s64_editor_scan[1] = '.';
     s64_editor_scan[2] = '9';
     s64_editor_scan[3] = '_';
-    if (s64_editor_word_scan(0x0104u) != 1u || s64_editor_word_scan(0x0304u) != 1u) {
+    if (s64_editor_word_scan(0x0104u) != 1u || s64_editor_word_scan(0x0304u) != 2u) {
         failure(26);
     }
     memset(s64_editor_scan, 'a', sizeof(s64_editor_scan));
@@ -112,6 +112,70 @@ static void check_word_scan(void)
     if (s64_editor_word_scan(0x0100u | block) != block || s64_editor_scan[block] != 0u) {
         failure(30);
     }
+    s64_editor_scan[1] = '.';
+    if (s64_editor_word_scan(0x0100u | block) != 1u) {
+        failure(31);
+    }
+    s64_editor_scan[1] = 'B';
+    s64_editor_scan[2] = '.';
+    if (s64_editor_word_scan(0x0100u | block) != 2u) {
+        failure(32);
+    }
+    s64_editor_scan[2] = 'a';
+    s64_editor_scan[3] = '.';
+    if (s64_editor_word_scan(0x0100u | block) != 3u) {
+        failure(33);
+    }
+    memset(s64_editor_scan, 'a', block);
+    if (s64_editor_word_scan(0x0300u | block) != 0u) {
+        failure(34);
+    }
+    s64_editor_scan[0] = '.';
+    if (s64_editor_word_scan(0x0300u | block) != 1u) {
+        failure(35);
+    }
+    s64_editor_scan[block - 1u] = '.';
+    if (s64_editor_word_scan(0x0300u | block) != block) {
+        failure(36);
+    }
+
+    for (byte = 0; byte < block; ++byte) {
+        s64_editor_scan[byte] = byte & 1u ? 'Z' : 'a';
+    }
+    if (s64_editor_word_scan(0x0100u | block) != block
+        || s64_editor_word_scan(0x0100u | (block - 1u)) != block - 1u) {
+        failure(40);
+    }
+    s64_editor_scan[block - 1u] = 'Z';
+    for (byte = 6u; byte < 12u; ++byte) {
+        s64_editor_scan[byte] = '.';
+        if (s64_editor_word_scan(0x0100u | block) != byte) failure(41);
+        s64_editor_scan[byte] = byte & 1u ? 'Z' : 'a';
+    }
+    s64_editor_scan[4] = '9';
+    s64_editor_scan[5] = '_';
+    s64_editor_scan[6] = 'b';
+    s64_editor_scan[7] = '.';
+    if (s64_editor_word_scan(0x0100u | block) != 7u) failure(42);
+}
+
+static void check_word_left(void)
+{
+    unsigned char block;
+
+    s64_editor_init(&editor);
+    memset(chunk, 'a', sizeof(chunk));
+    chunk[0] = '.';
+    for (block = 0; block < 8u; ++block) {
+        if (block == 7u) chunk[sizeof(chunk) - 1u] = '.';
+        if (!s64_buffer_append(&editor.buffer, chunk, sizeof(chunk))) failure(37);
+        chunk[0] = 'a';
+    }
+    s64_editor_document_loaded(&editor);
+    s64_editor_word_left(&editor);
+    if (s64_buffer_cursor(&editor.buffer) != 1u || editor.column != 2u) failure(38);
+    s64_editor_word_left(&editor);
+    if (s64_buffer_cursor(&editor.buffer) != 0u || editor.column != 1u) failure(39);
 }
 
 static void check_wrap_scan(void)
@@ -191,6 +255,7 @@ int main(void)
     MAIL[0]=1; index=0;
 #ifdef S64_NATIVE_WORD_SCAN
     check_word_scan();
+    check_word_left();
     check_wrap_scan();
 #endif
     for(n=0;n<3u;++n) for(lines=0;lines<2u;++lines)

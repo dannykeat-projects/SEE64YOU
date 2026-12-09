@@ -31,7 +31,9 @@ int main(void)
     check("\001\200\300\333" "ok\r", 32, 1, "ok");
     check("ab\024c\r", 32, 1, "ac");
     check("\024\r", 32, 1, "");
-    check("abcdef\r", 4, 1, "abc");
+    check("abc\r", 4, 1, "abc");
+    check("abcdef\r\003", 4, 0, "");
+    check("abcdef\r\024d\r", 4, 1, "abd");
     check("abc\003", 32, 0, "");
     check("\r", 32, 1, "");
     puts("Editor native text prompt tests passed");

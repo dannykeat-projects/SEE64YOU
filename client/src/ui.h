@@ -18,6 +18,8 @@ void s64_ui_render_pointer(
     const S64Editor* editor, unsigned int previous_cursor, unsigned char drag
 );
 void s64_ui_message(const char* message);
+void s64_ui_report_replace_all(const S64Editor* editor, S64ReplaceResult result,
+    unsigned int replaced);
 void s64_ui_begin_overlay(void);
 void s64_ui_show_help(void);
 unsigned char s64_ui_prompt_text(const char* label, char* value, unsigned char capacity);

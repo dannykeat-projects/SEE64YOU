@@ -57,7 +57,8 @@ int s64_editor_replace_selection(S64Editor* editor, const char* replacement);
 typedef enum {
     S64_REPLACE_REFUSED = 0,
     S64_REPLACE_OK,
-    S64_REPLACE_INTERRUPTED
+    S64_REPLACE_INTERRUPTED,
+    S64_REPLACE_UNCHANGED
 } S64ReplaceResult;
 
 S64ReplaceResult s64_editor_replace_all(

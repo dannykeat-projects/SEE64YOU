@@ -87,24 +87,6 @@ static unsigned char restore_managed_application(void)
     return 1;
 }
 #endif
-static char* append_unsigned(char* output, unsigned int value)
-{
-    char digits[5];
-    unsigned char count = 0u;
-
-    do {
-        digits[count++] = (char)('0' + (value % 10u));
-        value /= 10u;
-    } while (value != 0u);
-
-    while (count != 0u) {
-        *output++ = digits[--count];
-    }
-    *output = '\0';
-    return output;
-}
-
-
 static unsigned char local_storage_ready(void)
 {
     if (!uci_capabilities.dos_target) {
@@ -523,7 +505,6 @@ static void prompt_replace(void)
     char query[SEARCH_TEXT_CAPACITY];
     char replacement[SEARCH_TEXT_CAPACITY];
     char choice[2];
-    char message[40];
     unsigned int replaced = 0u;
     S64ReplaceResult result;
 
@@ -567,24 +548,9 @@ static void prompt_replace(void)
     }
 
     if (choice[0] == 'A' || choice[0] == 'a') {
+        s64_ui_message("Replacing...");
         result = s64_editor_replace_all(&editor, query, replacement, &replaced);
-        if (result != S64_REPLACE_OK) {
-            if (result == S64_REPLACE_INTERRUPTED && !s64_buffer_read_error(&editor.buffer))
-                redraw_editor();
-            s64_ui_message(result == S64_REPLACE_INTERRUPTED
-                ? "Replace interrupted; check text" : "Replacement too large");
-            return;
-        }
-
-        if (replaced == 0u) {
-            s64_ui_message("Text not found");
-            return;
-        }
-
-        redraw_editor();
-        strcpy(message, "Replaced ");
-        strcat(append_unsigned(message + 9u, replaced), replaced == 1u ? " match" : " matches");
-        s64_ui_message(message);
+        s64_ui_report_replace_all(&editor, result, replaced);
         return;
     }
 

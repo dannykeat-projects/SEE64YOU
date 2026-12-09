@@ -598,7 +598,7 @@ def compile_editor_overlay_fit(
             "src/publisher/settings_session_revoke.c",
         ) + cold_entry
         bridges = dict(BRIDGES)
-        del bridges["MODEL"]
+        bridges["MODEL"] = ("s64_editor_replace_all_batched",)
         bridges["RUNTIME"] = (
             "s64_module_manifest_init", "s64_module_manifest_loadable",
             "s64_application_state_allocation",
@@ -609,6 +609,7 @@ def compile_editor_overlay_fit(
             "s64_editor_selection_end", "s64_editor_internal_line_start",
             "s64_editor_internal_history_begin", "s64_editor_internal_history_commit",
             "s64_editor_internal_restore_history_state",
+            "s64_editor_internal_finish_replacements",
             "s64_managed_editor_state_revoke", "s64_system_state_set_mode",
             "s64_application_state_load_wire", "s64_session_journal_encode",
         )

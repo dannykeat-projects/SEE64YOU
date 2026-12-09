@@ -721,6 +721,37 @@ void s64_ui_message(const char* message)
     }
 }
 
+void s64_ui_report_replace_all(const S64Editor* editor, S64ReplaceResult result,
+    unsigned int replaced)
+{
+    char message[40];
+    char digits[5];
+    unsigned char count = 0u;
+    char* output = message + 9u;
+    unsigned int value = replaced;
+
+    if (result == S64_REPLACE_UNCHANGED) {
+        s64_ui_message("No text changed");
+    } else if (result == S64_REPLACE_INTERRUPTED) {
+        if (!s64_buffer_read_error(&editor->buffer)) s64_ui_render(editor);
+        s64_ui_message("Replace interrupted; check text");
+    } else if (result != S64_REPLACE_OK) {
+        s64_ui_message("Replacement too large");
+    } else if (!replaced) {
+        s64_ui_message("Text not found");
+    } else {
+        s64_ui_render(editor);
+        strcpy(message, "Replaced ");
+        do {
+            digits[count++] = (char)('0' + value % 10u);
+            value /= 10u;
+        } while (value != 0u);
+        while (count) *output++ = digits[--count];
+        strcpy(output, replaced == 1u ? " match" : " matches");
+        s64_ui_message(message);
+    }
+}
+
 void s64_ui_begin_overlay(void)
 {
     hide_editor_cursor();
@@ -785,24 +816,21 @@ static void render_scrolling_prompt(
     unsigned char start = length > visible
         ? (unsigned char)(length - visible)
         : 0u;
-    unsigned char shown = 0u;
+    unsigned char shown = (unsigned char)(length - start);
 
     clear_row(STATUS_ROW);
     revers(1);
     gotoxy(0u, STATUS_ROW);
     cputs(label);
+    cputs(value + start);
 
-    while (shown < visible && (unsigned char)(start + shown) < length) {
-        cputc((unsigned char)value[start + shown]);
-        ++shown;
-    }
     while (shown < visible) {
         cputc(' ');
         ++shown;
     }
 
     gotoxy(
-        (unsigned char)(label_length + (length - start)),
+        (unsigned char)(label_length + length - start),
         STATUS_ROW
     );
 }
@@ -812,6 +840,7 @@ unsigned char s64_ui_prompt_text(const char* label, char* value, unsigned char c
 {
     unsigned char key;
     unsigned char length = 0u;
+    unsigned char too_long = 0u;
     unsigned char label_length = (unsigned char)strlen(label);
 
     if (capacity == 0u || label_length >= SCREEN_COLUMNS) {
@@ -838,33 +867,46 @@ unsigned char s64_ui_prompt_text(const char* label, char* value, unsigned char c
         }
 
         if (key == CH_ENTER) {
+            if (too_long) continue;
             revers(0);
             return 1u;
         }
 
         if (key == CH_DEL) {
-            if (length > 0u) {
-                --length;
-                value[length] = '\0';
+            if (length) --length;
+            else if (!too_long) continue;
+            value[length] = '\0';
 #ifdef S64_REU_BUFFER
-                render_scrolling_prompt(label, value, length, label_length);
+            render_scrolling_prompt(label, value, length, label_length);
 #else
+            if (too_long) {
+                clear_row(STATUS_ROW);
+                revers(1);
+                gotoxy(0u, STATUS_ROW);
+                cputs(label);
+                cputs(value);
+            } else {
                 gotoxy((unsigned char)(label_length + length), STATUS_ROW);
                 cputc(' ');
                 gotoxy((unsigned char)(label_length + length), STATUS_ROW);
-#endif
             }
+#endif
+            too_long = 0u;
             continue;
         }
 
         /* Shifted PETSCII letters occupy $C1-$DA. Keep native input intact. */
         if (key >= 0x20u && (key <= 0x7eu
-                || (unsigned char)(key - 0xc1u) <= 25u)
-            && length + 1u < capacity
+                || (unsigned char)(key - 0xc1u) <= 25u)) {
+            if (length + 1u >= capacity
 #ifndef S64_REU_BUFFER
-            && label_length + length < SCREEN_COLUMNS
+                || label_length + length >= SCREEN_COLUMNS
 #endif
-        ) {
+            ) {
+                if (!too_long) s64_ui_message("Too long. DEL or STOP");
+                too_long = 1u;
+                continue;
+            }
             value[length++] = (char)key;
             value[length] = '\0';
 #ifdef S64_REU_BUFFER

@@ -817,6 +817,33 @@ static void scenario_hard_wrap_word(void)
     op("word right", do_word_right);
 }
 
+static void scenario_split_top_wrap(void)
+{
+    const char first[] = "abcdefghijklmnopqrstuvw abcdefghijklmnopqrstuvwxy\n";
+    unsigned int line;
+
+    scenario = "split top wrapped row";
+    s64_editor_init(&editor);
+    require(s64_buffer_append(&editor.buffer, (const unsigned char*)first, sizeof(first) - 1u),
+        "first logical line");
+    for (line = 0; line < 32u; ++line) {
+        require(s64_buffer_append(&editor.buffer, (const unsigned char*)"row\n", 4u),
+            "following lines");
+    }
+    require(s64_buffer_move_cursor(&editor.buffer, 0u), "start of document");
+    s64_editor_document_loaded(&editor);
+    op("page down", do_page_down);
+    op("down to scroll", do_down);
+    op("page up to continuation", do_page_up);
+    require(editor.view_start == 24u, "continuation starts the viewport");
+    op("right", do_right);
+    op("right", do_right);
+    require(s64_editor_newline(&editor), "split the logical line");
+    check("newline");
+    op("up to the shortened line", do_up);
+    require(editor.view_start == 0u, "viewport shows the shortened line");
+}
+
 int main(void)
 {
     /* The harness uses the wrap-row cache symbols from wrap.h but not its
@@ -842,6 +869,7 @@ int main(void)
     scenario_undo_chain();
     scenario_blank_lines_and_eof();
     scenario_hard_wrap_word();
+    scenario_split_top_wrap();
     printf("ALL VIEW INVARIANTS PASS\n");
     return 0;
 }
