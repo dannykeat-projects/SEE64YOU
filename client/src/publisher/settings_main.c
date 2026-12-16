@@ -19,12 +19,6 @@
 #include "publisher/destination.h"
 #include "publisher/settings_exchange.h"
 #include "publisher/settings_store.h"
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-#include "publisher/workspace.h"
-#include "publisher/persistent_settings_control.h"
-#include "publisher/persistent_settings_render.h"
-#include "publisher/persistent_settings_ui.h"
-#endif
 #ifdef S64_MANAGED_OVERLAY
 #include "platform/module_arrival.h"
 #include "platform/module_runtime.h"
@@ -99,54 +93,21 @@ static void end_save_trace(const char* stage, uint8_t result);
 #define S64_KEY_DIAG_CLOSE 0x03u
 #define S64_KEY_DIAG_READ 0x04u
 
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-typedef struct {
-    char open[S64_KEY_DIAG_STATUS_CAPACITY];
-    char read[S64_KEY_DIAG_STATUS_CAPACITY];
-    char close[S64_KEY_DIAG_STATUS_CAPACITY];
-    uint16_t bytes;
-} S64PersistentKeyDiagScratch;
-#endif
-
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-#define settings (*(S64SettingsExchange*)&s64_publisher_workspace.bytes[S64_SETTINGS_WORK_RECORD_OFFSET])
-#define profile_settings (*(S64SettingsExchange*)&s64_publisher_workspace.bytes[S64_SETTINGS_WORK_SCRATCH_OFFSET])
-#define settings_screen (*(S64PersistentSettingsScreen*)&s64_publisher_workspace.bytes[S64_SETTINGS_WORK_SCRATCH_OFFSET])
-#else
 static S64SettingsExchange settings;
 static S64SettingsExchange original_settings;
 #ifndef S64_INDEPENDENT_SETTINGS
 static S64SettingsExchange profile_settings;
-#endif
-#endif
-#ifndef S64_PERSISTENT_RUNTIME_FIT
-#ifndef S64_INDEPENDENT_SETTINGS
 static S64PublishDestination checked_destination;
-#endif
 #endif
 static S64Dos dos;
 static S64UciCapabilities capabilities;
 static char status_text[SCREEN_COLUMNS + 1u];
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-#define relay_replacement (profile_settings.direct_key)
-#else
 #ifndef S64_INDEPENDENT_SETTINGS
 static char relay_replacement[S64_RELAY_KEY_CAPACITY];
-#endif
-#endif
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-#define key_diag_scratch (*(S64PersistentKeyDiagScratch*)&s64_publisher_workspace.bytes[S64_SETTINGS_WORK_SCRATCH_OFFSET])
-#define key_diag_open (key_diag_scratch.open)
-#define key_diag_read (key_diag_scratch.read)
-#define key_diag_close (key_diag_scratch.close)
-#define key_diag_bytes (key_diag_scratch.bytes)
-#else
-#ifndef S64_INDEPENDENT_SETTINGS
 static char key_diag_open[S64_KEY_DIAG_STATUS_CAPACITY];
 static char key_diag_read[S64_KEY_DIAG_STATUS_CAPACITY];
 static char key_diag_close[S64_KEY_DIAG_STATUS_CAPACITY];
 static uint16_t key_diag_bytes;
-#endif
 #endif
 static uint8_t advanced_view;
 #ifdef S64_INDEPENDENT_SETTINGS
@@ -232,7 +193,6 @@ static void set_status(const char* text)
     status_text[i] = '\0';
 }
 
-#ifndef S64_PERSISTENT_RUNTIME_FIT
 #ifndef S64_INDEPENDENT_SETTINGS
 static const char* destination_name(void)
 {
@@ -347,8 +307,6 @@ static void render_advanced(void)
 }
 #endif
 
-#endif
-
 #ifdef S64_INDEPENDENT_SETTINGS
 #ifndef S64_INDEPENDENT_SETTINGS
 static void render_setup(void)
@@ -452,17 +410,6 @@ static void render(void)
 {
 #ifdef S64_INDEPENDENT_SETTINGS
     render_basic();
-#elif defined(S64_PERSISTENT_RUNTIME_FIT)
-    if (!s64_persistent_settings_screen(
-            &settings,
-            advanced_view,
-            status_text,
-            &settings_screen
-        )) {
-        set_status("Settings screen unavailable");
-        return;
-    }
-    s64_persistent_settings_render_screen(&settings_screen);
 #else
     if (advanced_view) render_advanced();
     else render_basic();
@@ -656,20 +603,6 @@ static void choose_destination(void)
 
 static uint8_t validate_values(S64SettingsExchange* target)
 {
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-    S64PersistentSettingsControlResult result;
-
-    result = s64_persistent_settings_validate_values(target);
-    if (result == S64_SETTINGS_CONTROL_OK) return 1u;
-    if (result == S64_SETTINGS_CONTROL_INVALID_DESTINATION) {
-        set_status("Publishing destination invalid");
-    } else if (result == S64_SETTINGS_CONTROL_INVALID_VALUES) {
-        set_status("Publishing key invalid");
-    } else {
-        set_status("Settings validation failed");
-    }
-    return 0u;
-#else
 #ifndef S64_INDEPENDENT_SETTINGS
     S64DestinationResult result;
 #endif
@@ -709,7 +642,6 @@ static uint8_t validate_values(S64SettingsExchange* target)
         return 0u;
     }
     return 1u;
-#endif
 #endif
 }
 
@@ -758,23 +690,6 @@ static void load_profile(void)
         return;
     }
 
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-    {
-        S64PersistentSettingsProfileResult result =
-            s64_persistent_settings_profile_load(
-                &dos, slot, &settings, &profile_settings);
-
-        if (result == S64_SETTINGS_PROFILE_OK) {
-            set_status("Profile loaded; S to use");
-        } else if (result == S64_SETTINGS_PROFILE_NOT_FOUND) {
-            set_status("Profile slot is empty");
-        } else if (result == S64_SETTINGS_PROFILE_INVALID) {
-            set_status("Profile data invalid");
-        } else {
-            set_status("Profile load failed");
-        }
-    }
-#else
     {
         S64SettingsStoreResult result;
 
@@ -799,7 +714,6 @@ static void load_profile(void)
         settings.state = S64_SETTINGS_STATE_EDIT_REQUEST;
         set_status("Profile loaded; S to use");
     }
-#endif
 }
 #endif
 
@@ -819,21 +733,6 @@ static void save_profile(void)
         return;
     }
 
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-    {
-        S64PersistentSettingsProfileResult result =
-            s64_persistent_settings_profile_save(
-                &dos, slot, &settings, &profile_settings);
-
-        if (result == S64_SETTINGS_PROFILE_OK) {
-            set_status("Profile saved");
-        } else if (result == S64_SETTINGS_PROFILE_INVALID) {
-            set_status("Settings are invalid");
-        } else {
-            set_status("Profile save failed");
-        }
-    }
-#else
     {
         S64SettingsStoreResult result;
 
@@ -846,10 +745,8 @@ static void save_profile(void)
             set_status("Profile save failed");
         }
     }
-#endif
 }
 #endif
-
 
 #ifndef S64_INDEPENDENT_SETTINGS
 static uint8_t diag_count_bytes(
@@ -984,7 +881,6 @@ static void show_direct_key_diagnostics(void)
 }
 #endif
 
-
 #ifndef S64_INDEPENDENT_SETTINGS
 static void show_system_diagnostics(void)
 {
@@ -1046,25 +942,6 @@ static void import_direct_key(void)
         return;
     }
 
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-    {
-        S64PersistentSettingsKeyImportResult result =
-            s64_persistent_settings_import_direct_key(
-                &dos, &settings, relay_replacement);
-
-        if (result == S64_SETTINGS_KEY_IMPORT_OK) {
-            set_status("Direct key imported; S to save");
-        } else if (result == S64_SETTINGS_KEY_IMPORT_NOT_FOUND) {
-            set_status("SEE64KEY.TXT not found");
-        } else if (result == S64_SETTINGS_KEY_IMPORT_INVALID) {
-            set_status("SEE64KEY.TXT key invalid");
-        } else {
-            diagnose_direct_key_io();
-            show_direct_key_diagnostics();
-            set_status("Direct key import failed");
-        }
-    }
-#else
     {
         S64SettingsStoreResult result;
 
@@ -1089,10 +966,8 @@ static void import_direct_key(void)
         memset(relay_replacement, 0, sizeof(relay_replacement));
     }
 #endif
-#endif
 }
 
-#ifndef S64_PERSISTENT_RUNTIME_FIT
 static void return_to_publisher(void)
 {
 #ifdef S64_INDEPENDENT_SETTINGS
@@ -1138,33 +1013,8 @@ static void return_to_publisher(void)
 #endif
 }
 
-#endif
-
 static void save_and_return(void)
 {
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-    S64PersistentSettingsCommitResult result =
-        s64_persistent_settings_commit(&dos, &settings);
-
-    if (result == S64_SETTINGS_COMMIT_INVALID) {
-        set_status("Settings are invalid");
-        return;
-    }
-    if (result == S64_SETTINGS_COMMIT_VERIFY_ERROR) {
-        set_status("SAVE FAILED - READBACK INVALID");
-        return;
-    }
-    if (result == S64_SETTINGS_COMMIT_STORE_ERROR) {
-        set_status("SAVE FAILED - SETTINGS NOT WRITTEN");
-        return;
-    }
-    if (result == S64_SETTINGS_COMMIT_EXCHANGE_ERROR) {
-        set_status("Cannot preserve settings");
-        return;
-    }
-
-    set_status("Saved SEE64YOU/SEE64YOU.CFG");
-#else
     S64SettingsStoreResult result;
 #ifdef S64_SETTINGS_SAVE_TRACE
     begin_save_trace(&dos, &settings);
@@ -1232,24 +1082,11 @@ static void save_and_return(void)
 #else
     return_to_publisher();
 #endif
-#endif
 }
 
 static void cancel_and_return(void)
 {
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-    if (s64_persistent_settings_restore_original(&settings)
-            != S64_SETTINGS_COMMIT_OK) {
-        set_status("Cannot restore original settings");
-    } else {
-        set_status("Settings changes cancelled");
-    }
-#else
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-    /* unreachable: kept out of the persistent root above */
-#else
     settings = original_settings;
-#endif
     settings.state = S64_SETTINGS_STATE_READY;
 #ifdef S64_INDEPENDENT_SETTINGS
     /* Cancel does not write the configuration file. */
@@ -1269,10 +1106,9 @@ static void cancel_and_return(void)
     }
 #endif
     return_to_publisher();
-#endif
 }
 
-#if !defined(S64_MANAGED_OVERLAY) && !defined(S64_PERSISTENT_RUNTIME_FIT) && !defined(S64_INDEPENDENT_SETTINGS)
+#if !defined(S64_MANAGED_OVERLAY) && !defined(S64_INDEPENDENT_SETTINGS)
 static void service_load_request(void)
 {
     S64SettingsStoreResult result;
@@ -1383,11 +1219,9 @@ int main(void)
     settings.state = S64_SETTINGS_STATE_EDIT_REQUEST;
 #else
     have_exchange = s64_settings_exchange_load(&settings) ? 1u : 0u;
-#ifndef S64_PERSISTENT_RUNTIME_FIT
     if (have_exchange && settings.state == S64_SETTINGS_STATE_LOAD_REQUEST) {
         service_load_request();
     }
-#endif
 
     if (!have_exchange) {
         s64_settings_exchange_init(&settings);
@@ -1411,9 +1245,7 @@ int main(void)
 #ifndef S64_INDEPENDENT_SETTINGS
     s64_uci_probe_capabilities(&capabilities);
 #endif
-#ifndef S64_PERSISTENT_RUNTIME_FIT
     original_settings = settings;
-#endif
     advanced_view = 0u;
     status_text[0] = '\0';
 #ifdef S64_INDEPENDENT_SETTINGS

@@ -8,11 +8,7 @@
  * parsing and handoff scratch areas therefore share one aligned workspace
  * instead of permanently consuming separate C64 BSS allocations.
  */
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-#define S64_PUBLISH_WORKSPACE_CAPACITY 1024u
-#else
 #define S64_PUBLISH_WORKSPACE_CAPACITY 768u
-#endif
 #define S64_PUBLISH_WORK_HEADER_OFFSET 0u
 #define S64_PUBLISH_WORK_TEXT_OFFSET 257u
 #define S64_PUBLISH_WORK_AUX_OFFSET 449u
@@ -22,15 +18,7 @@
 #define S64_PUBLISH_WORK_MAIN_USERNAME_OFFSET 320u
 #define S64_PUBLISH_WORK_HANDOFF_OFFSET 500u
 #define S64_PUBLISH_WORK_SELECTION_OFFSET 603u
-#define S64_PUBLISH_WORK_DIRECT_REPLY_OFFSET 608u
 #define S64_PUBLISH_WORK_RELAY_OFFSET 449u
-
-/* Settings reuses the same disposable 1 KiB mode workspace while Publisher is
- * inactive. Three aligned 334-byte exchange records fit below $CC00: working,
- * reusable profile scratch, and save/readback verification. */
-#define S64_SETTINGS_WORK_RECORD_OFFSET 0u
-#define S64_SETTINGS_WORK_SCRATCH_OFFSET 336u
-#define S64_SETTINGS_WORK_VERIFY_OFFSET 672u
 
 typedef union {
     void* align_pointer;
@@ -38,9 +26,9 @@ typedef union {
     uint8_t bytes[S64_PUBLISH_WORKSPACE_CAPACITY];
 } S64PublisherWorkspace;
 
-#if defined(S64_MANAGED_OVERLAY) || defined(S64_PERSISTENT_RUNTIME_FIT)
+#ifdef S64_MANAGED_OVERLAY
 /*
- * Managed or persistent Publisher overlays occupy $8C00-$C7FF. The 1 KiB window
+ * Managed Publisher overlays occupy $8C00-$C7FF. The 1 KiB window
  * $C800-$CBFF is outside the overlay slot and below the software stack, so the
  * strictly synchronous 768-byte Publisher workspace can live there without
  * consuming resident BSS. The inbound transfer capsule at $C800 is one-shot

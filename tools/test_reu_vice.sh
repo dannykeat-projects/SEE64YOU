@@ -8,9 +8,6 @@ UI_PRG="$ROOT/client/build/ui-probe.prg"
 INPUT_REPEAT_PRG="$ROOT/client/build/input-repeat-probe.prg"
 PUBLISHER_CHARSET_PRG="$ROOT/client/build/publisher-charset-probe.prg"
 UCI_ABSENCE_PRG="$ROOT/client/build/uci-absence-probe.prg"
-PUBLISHER_PRG="$ROOT/client/build/c64u-package/SEE64YOU/S64PUB.PRG"
-SETTINGS_PRG="$ROOT/client/build/c64u-package/SEE64YOU/S64CFG.PRG"
-EDITOR_CHAIN_PRG="$ROOT/client/build/c64u-package/SEE64YOU/S64EDIT.PRG"
 PRG="$ROOT/client/build/reu-probe.prg"
 BUFFER_PRG="$ROOT/client/build/reu-buffer-probe.prg"
 REU_EDITOR_PRG="$ROOT/client/build/reu-editor-probe.prg"
@@ -23,7 +20,7 @@ if ! command -v "$VICE_BIN" >/dev/null 2>&1; then
     exit 0
 fi
 
-if [ ! -f "$PRG" ] || [ ! -f "$BUFFER_PRG" ] || [ ! -f "$EDITOR_PRG" ] || [ ! -f "$UI_PRG" ] || [ ! -f "$INPUT_REPEAT_PRG" ] || [ ! -f "$PUBLISHER_CHARSET_PRG" ] || [ ! -f "$UCI_ABSENCE_PRG" ] || [ ! -f "$PUBLISHER_PRG" ] || [ ! -f "$SETTINGS_PRG" ] || [ ! -f "$EDITOR_CHAIN_PRG" ] || [ ! -f "$REU_EDITOR_PRG" ] || [ ! -f "$RECOVERY_PRG" ]; then
+if [ ! -f "$PRG" ] || [ ! -f "$BUFFER_PRG" ] || [ ! -f "$EDITOR_PRG" ] || [ ! -f "$UI_PRG" ] || [ ! -f "$INPUT_REPEAT_PRG" ] || [ ! -f "$PUBLISHER_CHARSET_PRG" ] || [ ! -f "$UCI_ABSENCE_PRG" ] || [ ! -f "$REU_EDITOR_PRG" ] || [ ! -f "$RECOVERY_PRG" ]; then
     echo "VICE diagnostic PRG missing" >&2
     exit 1
 fi
@@ -183,31 +180,7 @@ fi
 wait "$uci_pid" 2>/dev/null || true
 echo "OK conventional-C64 UCI absence regression"
 
-if command -v c1541 >/dev/null 2>&1; then
-    package_disk="/tmp/see64you-package.d64"
-    package_dir="/tmp/see64you-package-readback"
-    rm -f "$package_disk"
-    rm -rf "$package_dir"
-    mkdir -p "$package_dir"
-
-    c1541 -format "SEE64YOU,64" d64 "$package_disk" >/dev/null
-    c1541 -attach "$package_disk" \
-        -write "$EDITOR_CHAIN_PRG" s64edit \
-        -write "$PUBLISHER_PRG" s64pub \
-        -write "$SETTINGS_PRG" s64cfg \
-        >/dev/null
-
-    c1541 -attach "$package_disk" -read s64edit "$package_dir/S64EDIT.PRG" >/dev/null
-    c1541 -attach "$package_disk" -read s64pub "$package_dir/S64PUB.PRG" >/dev/null
-    c1541 -attach "$package_disk" -read s64cfg "$package_dir/S64CFG.PRG" >/dev/null
-
-    cmp "$EDITOR_CHAIN_PRG" "$package_dir/S64EDIT.PRG"
-    cmp "$PUBLISHER_PRG" "$package_dir/S64PUB.PRG"
-    cmp "$SETTINGS_PRG" "$package_dir/S64CFG.PRG"
-    echo "OK CBM-DOS package alias round trip"
-else
-    echo "SKIP CBM-DOS package alias test (c1541 not found)"
-fi
+python3 "$ROOT/tools/test_independent_programs_vice.py" --rom-dir "$ROM_DIR"
 
 recovery_log="/tmp/see64you-recovery.log"
 xvfb-run -a "$VICE_BIN" \

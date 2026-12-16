@@ -52,24 +52,8 @@ static uint8_t verify_snapshot(
     return runtime->system_backend.verify(&runtime->turbo, snapshot);
 }
 
-void s64_launcher_recovery_runtime_init(
-    S64LauncherRecoveryRuntime* runtime,
-    S64UciExecuteFn execute,
-    S64TurboReadFn read,
-    S64TurboWriteFn write,
-    void* turbo_context
-)
+static void bind_recovery(S64LauncherRecoveryRuntime* runtime)
 {
-    if (runtime == 0) return;
-
-    memset(runtime, 0, sizeof(*runtime));
-    s64_dos_init(&runtime->dos, execute, S64_DOS_TARGET_PRIMARY);
-    s64_turbo_backend_init(
-        &runtime->turbo,
-        read,
-        write,
-        turbo_context
-    );
     s64_turbo_backend_bind(&runtime->system_backend);
     s64_system_state_init(
         &runtime->system_state,
@@ -95,6 +79,27 @@ void s64_launcher_recovery_runtime_init(
     s64_session_recovery_init(&runtime->recovery, &runtime->store);
 }
 
+void s64_launcher_recovery_runtime_init(
+    S64LauncherRecoveryRuntime* runtime,
+    S64UciExecuteFn execute,
+    S64TurboReadFn read,
+    S64TurboWriteFn write,
+    void* turbo_context
+)
+{
+    if (runtime == 0) return;
+
+    memset(runtime, 0, sizeof(*runtime));
+    s64_dos_init(&runtime->dos, execute, S64_DOS_TARGET_PRIMARY);
+    s64_turbo_backend_init(
+        &runtime->turbo,
+        read,
+        write,
+        turbo_context
+    );
+    bind_recovery(runtime);
+}
+
 void s64_launcher_recovery_runtime_init_hardware(
     S64LauncherRecoveryRuntime* runtime
 )
@@ -109,41 +114,11 @@ void s64_launcher_recovery_runtime_init_hardware(
         S64_DOS_TARGET_PRIMARY
     );
 #else
-    /*
-     * The hardware initializer is never executed by host tests. Keep its DOS
-     * execute pointer null off-target so the host object does not acquire an
-     * unnecessary link-time dependency on the memory-mapped UCI transport.
-     */
-    s64_dos_init(
-        &runtime->dos,
-        0,
-        S64_DOS_TARGET_PRIMARY
-    );
+    /* Host tests can inspect the bindings without linking memory-mapped UCI. */
+    s64_dos_init(&runtime->dos, 0, S64_DOS_TARGET_PRIMARY);
 #endif
     s64_turbo_backend_init_hardware(&runtime->turbo);
-    s64_turbo_backend_bind(&runtime->system_backend);
-    s64_system_state_init(
-        &runtime->system_state,
-        &runtime->system_backend,
-        &runtime->turbo
-    );
-    runtime->lifecycle_store.save = save_journal;
-    runtime->lifecycle_store.context = runtime;
-    s64_session_lifecycle_init(
-        &runtime->lifecycle,
-        &runtime->system_state,
-        &runtime->lifecycle_store
-    );
-
-    runtime->store.load = load_journal;
-    runtime->store.save = save_journal;
-    runtime->store.context = runtime;
-
-    runtime->recovery_backend.restore = restore_snapshot;
-    runtime->recovery_backend.verify = verify_snapshot;
-    runtime->recovery_backend.context = runtime;
-
-    s64_session_recovery_init(&runtime->recovery, &runtime->store);
+    bind_recovery(runtime);
 }
 
 S64LauncherRecoveryResult s64_launcher_recovery_runtime_run(

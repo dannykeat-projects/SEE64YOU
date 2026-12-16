@@ -4,7 +4,9 @@ Read [AGENTS.md](../AGENTS.md) and [todo.md](../todo.md); inspect current branch
 
 ## Checks without publishing credentials
 
-Run `sh tools/validate.sh --host-only` for all host checks, including the retained PHP/legacy regressions and disposable loopback protocol tests. This mode does not run native builds, VICE or hardware; its success message states that scope explicitly. `sh tools/validate.sh` retains the full historical matrix and its failure gates.
+Run `sh tools/validate.sh --host-only` for host checks, including PHP compatibility and disposable loopback protocol tests. Run `sh tools/validate.sh` with pinned cc65 and VICE for the independent package, memory and manifest checks, diagnostic builds and emulator tests. Set `S64_VICE_ROM_DIR` to a directory containing compatible `kernal.rom`, `basic.rom` and `chargen.rom`. Check the output for skipped tools.
+
+The separate legacy integration workflow exercises the managed package and authenticated return to Editor. To check that path locally, run `make -C client resume-editor-gate` followed by `sh tools/test_resume_editor_fixture.sh`. It depends on the legacy managed Editor and Publisher overlay layouts.
 
 Shell scripts are checked out with LF endings so Windows/WSL can use these commands directly. Native package/VICE commands below also need no account key. Real standard-server publishing and external-reader acceptance require the dedicated account credential and remain separate gates.
 
@@ -42,6 +44,7 @@ php site/tests/run.php
 php site/tests/themes.php
 sh site/tests/http.sh
 python3 tools/test_independent_programs_vice.py --rom-dir LOCAL_ROM_DIRECTORY
+python3 tools/test_settings_store_vice.py --rom-dir LOCAL_ROM_DIRECTORY
 python3 tools/test_basic_return_vice.py --rom-dir LOCAL_ROM_DIRECTORY
 sh tools/validate.sh
 ~~~

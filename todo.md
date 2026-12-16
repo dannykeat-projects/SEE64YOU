@@ -51,8 +51,12 @@ Use the [release handover](docs/C64U-RELEASE-HANDOVER.md) for build, package and
 
 ## Release and compatibility
 
+- [x] Share launcher recovery setup and local document test fixtures. Exercise independent Settings save, corrupt temporary refusal and exact reload in VICE.
+- [x] Retire the combined runtime experiment, bundled browser, flat folder prototype and obsolete Publisher companion probe. Validate the shipping package separately from managed compatibility builds.
+- [x] Verify backward Go to Line after undo and redo on the 6,000-byte REU fixture and check the independent Editor navigation cases in VICE.
+
 - [ ] **Make hardware validation recover cleanly from long runs.** The harness now refreshes FTP before native readback and cleanup. The baseline shipping Save outlasted the 70-second screen wait. Allow longer shipping saves to reach BASIC before cleanup, and integrate the native-DOS method for staging zero-byte recovery fixtures on firmware that refuses the FTP upload.
 - [ ] Track upstream draft changes and validator redistribution licensing. Keep literal source access, supported transport and safe local storage as prerequisites for any download-to-edit proposal.
-- [ ] Trace remaining launcher/legacy callers and verify machine restoration before retiring compatibility code. The full native validation matrix is blocked by the retained `editor-overlay-fit` target, which exceeds the MODEL and PUBLICATION limits at `85e640f`. The independent package has its own fit gate.
+- [ ] Verify machine restoration before retiring managed launcher compatibility code. The separate managed integration job depends on `editor-overlay-fit`, which exceeded the MODEL and PUBLICATION limits at `85e640f`.
 
 Prior host measurements and firmware-specific receipts are preserved in the [candidate ledger](https://github.com/dannykeat-projects/SEE64YOU/blob/51dde1c/todo.md).

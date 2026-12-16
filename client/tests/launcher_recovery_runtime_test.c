@@ -180,6 +180,16 @@ int main(void)
     FakeRegister reg;
     S64LauncherRecoveryResult result;
 
+    s64_launcher_recovery_runtime_init_hardware(&destination_runtime);
+    require(destination_runtime.dos.execute == 0
+        && destination_runtime.dos.target == S64_DOS_TARGET_PRIMARY,
+        "host hardware initializer leaves UCI disconnected");
+    require(destination_runtime.store.context == &destination_runtime
+        && destination_runtime.lifecycle.store.context == &destination_runtime
+        && destination_runtime.recovery_backend.context == &destination_runtime
+        && destination_runtime.lifecycle.system_state == &destination_runtime.system_state,
+        "hardware recovery and lifecycle bindings belong to the same runtime");
+
     memset(&reg, 0, sizeof(reg));
     reg.value = 0x25u;
     reg.writable = 1u;

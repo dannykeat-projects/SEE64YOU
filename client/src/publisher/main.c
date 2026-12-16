@@ -1,11 +1,5 @@
 #include <conio.h>
 #include <string.h>
-#ifdef S64_INDEPENDENT_PUBLISHER
-#include <stdlib.h>
-#include "storage/local.h"
-#include "platform/package_paths.h"
-#include "publisher/settings_store.h"
-#endif
 
 #include "buffer.h"
 #include "charset.h"
@@ -21,19 +15,12 @@
 #include "publisher/handoff.h"
 #include "publisher/plaintext.h"
 #include "publisher/preview.h"
-#include "publisher/relay.h"
 #include "publisher/state.h"
 #include "publisher/standalone.h"
 #include "publisher/standalone_documents.h"
 #include "publisher/settings_bridge.h"
-#ifndef S64_STANDALONE_ONLY
-#include "publisher/wordpress.h"
-#include "publisher/wordpress_documents.h"
-#endif
 #include "publisher/workspace.h"
-#ifdef S64_DIRECT_PUBLISHER
 #include "publisher/standalone_direct.h"
-#endif
 
 #ifdef S64_MANAGED_OVERLAY
 #include "platform/module_arrival.h"
@@ -56,15 +43,6 @@ static void managed_entry_failed(uint8_t stage)
 #define SCREEN_COLUMNS 40u
 #define STATUS_ROW 24u
 #define PROMPT_CAPACITY S64_DESTINATION_BASE_URL_CAPACITY
-#define USERNAME_CAPACITY 61u
-
-typedef struct {
-    S64StandaloneSession standalone;
-#ifndef S64_STANDALONE_ONLY
-    S64WordPressSession wordpress;
-#endif
-} S64PublisherSession;
-
 static S64Buffer body;
 static S64Document document;
 static S64HttpTransport http;
@@ -72,44 +50,21 @@ static S64Dos dos;
 static S64UciCapabilities capabilities;
 static S64PublishDestination destination;
 static S64PublishState publish_state;
-#ifndef S64_DIRECT_PUBLISHER
-static S64PublisherSession session;
-#define STANDALONE_SESSION (&session.standalone)
-#else
 /* Direct authentication signs each request; there is no reusable login token. */
 #define STANDALONE_SESSION ((const S64StandaloneSession*)0)
-#endif
 static unsigned char document_changed;
-#ifdef S64_DIRECT_PUBLISHER
 static unsigned char network_available;
-#endif
 
 #define WORK_STATUS ((char*)&s64_publisher_workspace.bytes[0])
 #define WORK_URL ((char*)&s64_publisher_workspace.bytes[0])
 #define WORK_PROMPT ((char*)&s64_publisher_workspace.bytes[0])
-#define WORK_USERNAME ((char*)&s64_publisher_workspace.bytes[S64_PUBLISH_WORK_MAIN_USERNAME_OFFSET])
 #define WORK_SECRET ((char*)&s64_publisher_workspace.bytes[S64_PUBLISH_WORK_MAIN_USERNAME_OFFSET])
 #define WORK_REMOTE_ID ((char*)&s64_publisher_workspace.bytes[S64_PUBLISH_WORK_MAIN_USERNAME_OFFSET])
 #define WORK_HANDOFF ((S64PublisherHandoff*)&s64_publisher_workspace.bytes[S64_PUBLISH_WORK_HANDOFF_OFFSET])
 #define WORK_SETTINGS ((S64SettingsExchange*)&s64_publisher_workspace.bytes[0])
-#ifdef S64_INDEPENDENT_PUBLISHER
-#define WORK_SELECTION remote_selection
-#else
 #define WORK_SELECTION ((char*)&s64_publisher_workspace.bytes[S64_PUBLISH_WORK_SELECTION_OFFSET])
-#endif
 
-#ifndef S64_DIRECT_PUBLISHER
-static unsigned char selected_state;
-#endif
 static unsigned char document_replaced;
-#ifdef S64_INDEPENDENT_PUBLISHER
-static S64LocalDocument local_document;
-static unsigned char source_loaded;
-static unsigned char remote_downloaded;
-/* Direct HTTP scratch at offset 608 otherwise overwrites the selected slug. */
-static char remote_selection[S64_DOCUMENT_SLUG_CAPACITY];
-#endif
-
 
 static void clear_row(unsigned char row)
 {
@@ -168,22 +123,13 @@ static void render(void)
     revers(0);
 
     print_value(2u, "Title: ", document.title[0] != '\0'
-#ifdef S64_INDEPENDENT_PUBLISHER
-        ? document.title : "(in source)");
-#else
         ? document.title : "(untitled)");
-#endif
     print_value(3u, "Slug:  ", document.slug[0] != '\0'
         ? document.slug : "(unset)");
     print_value(4u, "Type:  ", s64_document_type_name(document.type));
     print_value(5u, "State: ", s64_document_status_name(document.status));
     print_value(7u, "Destination: ", destination_name());
-#ifdef S64_DIRECT_PUBLISHER
     print_value(8u, "Direct HTTP: ", network_available ? "unencrypted" : "unavailable");
-#else
-    print_value(8u, "HTTP: ", capabilities.http_target
-        ? "available" : "unavailable");
-#endif
     print_value(9u, "Connection: ", publish_state.connected
         ? "ready" : "not connected");
     print_value(10u, "Remote: ", publish_state.remote_bound
@@ -192,11 +138,7 @@ static void render(void)
     gotoxy(0u, 12u);
     cputs("1  PUBLISHING SETTINGS");
     gotoxy(0u, 13u);
-#ifdef S64_DIRECT_PUBLISHER
     cputs("2  TEST DIRECT KEY");
-#else
-    cputs("2  TEST / LOGIN");
-#endif
     gotoxy(0u, 14u);
     cputs("3  SAVE / UPDATE REMOTE");
     gotoxy(0u, 15u);
@@ -204,36 +146,15 @@ static void render(void)
     gotoxy(0u, 16u);
     cputs("5  DELETE REMOTE");
     gotoxy(0u, 17u);
-#ifdef S64_DIRECT_PUBLISHER
     cputs("6 OPEN PAGE / 7 OPEN POST");
-#else
-    cputs("6 OPEN PAGE  7 OPEN POST");
-#endif
-#ifndef S64_INDEPENDENT_PUBLISHER
     gotoxy(0u, 18u);
     cputs("8 PREVIEW");
     gotoxy(0u, 19u);
     cputs("9 EXPORT TXT  0 IMPORT TXT");
-#endif
-#ifdef S64_DIRECT_PUBLISHER
-#ifdef S64_INDEPENDENT_PUBLISHER
-    gotoxy(0u, 19u);
-#else
     gotoxy(0u, 20u);
-#endif
     cputs("T TOGGLE PAGE / POST");
-#endif
-#ifdef S64_INDEPENDENT_PUBLISHER
-    print_value(6u, "Local: ", local_document.filename[0] != '\0'
-        ? local_document.filename : "(none/remote unsaved)");
-    gotoxy(0u, 20u);
-    cputs("L LOAD .8TML / D SAVE REMOTE .8TML");
-    gotoxy(0u, 21u);
-    cputs("RUN/STOP  EXIT TO BASIC");
-#else
     gotoxy(0u, 21u);
     cputs("RUN/STOP  RETURN TO EDITOR");
-#endif
 
     clear_row(STATUS_ROW);
     gotoxy(0u, STATUS_ROW);
@@ -353,15 +274,7 @@ static unsigned char prompt_yes_no(const char* label)
     }
 }
 
-static void clear_session(void)
-{
-#ifndef S64_DIRECT_PUBLISHER
-    memset(&session, 0, sizeof(session));
-#endif
-    s64_publish_state_set_connected(&publish_state, 0u);
-}
-
-#if !defined(S64_MANAGED_OVERLAY) && !defined(S64_INDEPENDENT_PUBLISHER)
+#ifndef S64_MANAGED_OVERLAY
 static void sync_handoff_document(S64PublisherHandoff* target)
 {
     target->buffer = body;
@@ -379,7 +292,7 @@ static void mark_document_changed(void)
     document_changed = 1u;
 }
 
-#if !defined(S64_MANAGED_OVERLAY) && !defined(S64_INDEPENDENT_PUBLISHER)
+#ifndef S64_MANAGED_OVERLAY
 static unsigned char preserve_document_handoff(unsigned char returning)
 {
     S64PublisherHandoff* target = WORK_HANDOFF;
@@ -410,10 +323,7 @@ static unsigned char preserve_document_handoff(unsigned char returning)
 #endif
 static void return_to_editor(void)
 {
-#ifdef S64_INDEPENDENT_PUBLISHER
-    cursor(1);
-    exit(0);
-#elif defined(S64_MANAGED_OVERLAY)
+#ifdef S64_MANAGED_OVERLAY
     S64ModuleTransferPlan plan;
     S64ModuleTransitionResult transition;
     uint8_t prepared;
@@ -463,9 +373,7 @@ static void return_to_editor(void)
 
 static void open_settings(void)
 {
-#ifdef S64_INDEPENDENT_PUBLISHER
-    set_status("Run S64CFG.PRG separately");
-#elif defined(S64_MANAGED_OVERLAY)
+#ifdef S64_MANAGED_OVERLAY
     S64ModuleTransferPlan plan;
     S64ModuleTransitionResult transition;
     uint8_t prepared;
@@ -536,16 +444,7 @@ static unsigned char apply_settings(const S64SettingsExchange* settings)
         destination.allow_insecure_http = settings->allow_insecure_http;
         memcpy(destination.base_url, settings->base_url, sizeof(destination.base_url));
     }
-#ifdef S64_DIRECT_PUBLISHER
     (void)s64_direct_publisher_key(settings->direct_key);
-#else
-    if (!s64_relay_set_key(settings->relay_key)) {
-        s64_destination_clear(&destination);
-        (void)s64_relay_set_key("");
-        set_status("Publisher settings invalid");
-        return 0u;
-    }
-#endif
 
     set_status(settings_status(result));
     return 1u;
@@ -554,16 +453,6 @@ static unsigned char apply_settings(const S64SettingsExchange* settings)
 #ifndef S64_MANAGED_OVERLAY
 static unsigned char restore_settings(void)
 {
-#ifdef S64_INDEPENDENT_PUBLISHER
-    S64SettingsStoreResult result = s64_settings_store_load(&dos, WORK_SETTINGS);
-    if (result != S64_SETTINGS_STORE_OK) {
-        set_status(result == S64_SETTINGS_STORE_NOT_FOUND
-            ? "Run S64CFG.PRG to configure"
-            : "Configuration missing or invalid");
-        return 0u;
-    }
-    return apply_settings(WORK_SETTINGS);
-#else
     if (!s64_settings_bridge_load_ready(WORK_SETTINGS)) {
         if (!s64_settings_bridge_request_load(WORK_SETTINGS)) {
             set_status("Settings handoff unavailable");
@@ -577,19 +466,13 @@ static unsigned char restore_settings(void)
     }
 
     return apply_settings(WORK_SETTINGS);
-#endif
 }
 #endif
 
 static unsigned char publishing_ready(void)
 {
-#ifdef S64_DIRECT_PUBLISHER
     if (!network_available) {
         set_status("C64U network target unavailable");
-#else
-    if (!capabilities.http_target) {
-        set_status("C64U HTTP target unavailable");
-#endif
         return 0u;
     }
     if (destination.type == S64_DESTINATION_NONE) {
@@ -619,34 +502,15 @@ static void save_remote_document(void)
 {
     S64DestinationResult url_result;
     unsigned char updating;
-#ifdef S64_INDEPENDENT_PUBLISHER
-    if (!source_loaded) {
-        set_status("Load .8TML or open remote first");
-        return;
-    }
-#endif
 
     if (!publishing_ready()) {
         return;
     }
-#ifdef S64_INDEPENDENT_PUBLISHER
-    if (!document.slug[0] && !prompt_text("REMOTE SLUG: ", document.slug,
-            S64_DOCUMENT_SLUG_CAPACITY, 0u)) {
-        set_status("Publish cancelled");
-        return;
-    }
-    if (!s64_document_slug_valid(document.slug)) {
-        document.slug[0] = '\0';
-        set_status("Invalid remote slug");
-        return;
-    }
-#else
     if (!s64_document_slug_valid(document.slug)
         || document.title[0] == '\0') {
         set_status("Document needs valid title and slug");
         return;
     }
-#endif
 
     updating = (unsigned char)s64_publish_state_can_update(
         &publish_state,
@@ -669,10 +533,6 @@ static void save_remote_document(void)
     if (destination.type == S64_DESTINATION_STANDALONE) {
         S64StandaloneResult result;
 
-#ifdef S64_INDEPENDENT_PUBLISHER
-        /* WORK_STATUS aliases the prepared WORK_URL: draw without scratch. */
-        print_value(STATUS_ROW, "", "Publishing...");
-#endif
         result = s64_standalone_save_document(
             &http,
             WORK_URL,
@@ -693,40 +553,8 @@ static void save_remote_document(void)
             set_status("Saved, but remote binding failed");
             return;
         }
-#ifndef S64_STANDALONE_ONLY
-    } else if (destination.type == S64_DESTINATION_WORDPRESS) {
-        S64WordPressResult result;
-
-        result = s64_wordpress_save_document(
-            &http,
-            WORK_URL,
-            destination.allow_insecure_http,
-            &session.wordpress,
-            &document,
-            updating,
-            WORK_REMOTE_ID,
-            (uint16_t)S64_WORDPRESS_ID_CAPACITY
-        );
-        if (result != S64_WORDPRESS_OK) {
-            set_status(s64_wordpress_result_message(result));
-            return;
-        }
-        if (!s64_publish_state_bind_remote(
-                &publish_state,
-                &destination,
-                document.type,
-                WORK_REMOTE_ID
-            )) {
-            set_status("Saved, but remote binding failed");
-            return;
-        }
-#endif
     } else {
-#ifdef S64_STANDALONE_ONLY
         set_status("WordPress deferred");
-#else
-        set_status("Invalid destination");
-#endif
         return;
     }
 
@@ -778,27 +606,8 @@ static void delete_remote_document(void)
             set_status(s64_standalone_result_message(result));
             return;
         }
-#ifndef S64_STANDALONE_ONLY
-    } else if (destination.type == S64_DESTINATION_WORDPRESS) {
-        S64WordPressResult result;
-
-        result = s64_wordpress_delete_document(
-            &http,
-            WORK_URL,
-            destination.allow_insecure_http,
-            &session.wordpress
-        );
-        if (result != S64_WORDPRESS_OK) {
-            set_status(s64_wordpress_result_message(result));
-            return;
-        }
-#endif
     } else {
-#ifdef S64_STANDALONE_ONLY
         set_status("WordPress deferred");
-#else
-        set_status("Invalid destination");
-#endif
         return;
     }
 
@@ -812,60 +621,6 @@ static void delete_remote_document(void)
     }
 }
 
-#ifndef S64_DIRECT_PUBLISHER
-static unsigned char choose_remote(
-    const char* identity,
-    const char* title
-)
-{
-    unsigned char key;
-
-    clrscr();
-    print_value(2u, "Title: ", title);
-    print_value(3u, "Remote: ", identity);
-    gotoxy(0u, 5u);
-    cputs("O=OPEN  OTHER=NEXT  STOP=CANCEL");
-
-    key = (unsigned char)cgetc();
-    if (key == CH_STOP) {
-        selected_state = 2u;
-        return 0u;
-    }
-    if (key == 'o' || key == 'O' || key == CH_ENTER) {
-        strcpy(WORK_SELECTION, identity);
-        selected_state = 1u;
-        return 0u;
-    }
-    return 1u;
-}
-
-static uint8_t choose_standalone_summary(
-    const S64DocumentSummary* summary,
-    uint16_t index,
-    void* context
-)
-{
-    (void)index;
-    (void)context;
-    return choose_remote(summary->slug, summary->title);
-}
-
-#ifndef S64_STANDALONE_ONLY
-static uint8_t choose_wordpress_summary(
-    const S64WordPressDocumentSummary* summary,
-    uint16_t index,
-    void* context
-)
-{
-    (void)index;
-    (void)context;
-    return choose_remote(summary->id, summary->title);
-}
-
-#endif
-
-#endif
-
 static void list_open_remote(S64DocumentType type)
 {
     S64DestinationResult url_result;
@@ -874,20 +629,6 @@ static void list_open_remote(S64DocumentType type)
         return;
     }
 
-#ifndef S64_DIRECT_PUBLISHER
-    url_result = s64_destination_list_url(
-        &destination,
-        type,
-        WORK_URL,
-        (uint16_t)S64_DESTINATION_URL_CAPACITY
-    );
-    if (url_result != S64_DESTINATION_OK) {
-        set_status(s64_destination_result_message(url_result));
-        return;
-    }
-#endif
-
-#ifdef S64_DIRECT_PUBLISHER
     {
         S64DocumentSummary* summary =
             (S64DocumentSummary*)&s64_publisher_workspace.bytes[256];
@@ -905,22 +646,6 @@ static void list_open_remote(S64DocumentType type)
                 set_status(s64_destination_result_message(url_result));
                 return;
             }
-#ifdef S64_INDEPENDENT_PUBLISHER
-            print_value(STATUS_ROW, "", "Loading...");
-#endif
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-            result = s64_persistent_standalone_list_stage(
-                &http,
-                WORK_URL,
-                destination.allow_insecure_http,
-                index
-            );
-            if (result == S64_STANDALONE_OK
-                && !s64_persistent_list_summary_parse(
-                    type, index, summary, &total)) {
-                result = S64_STANDALONE_PROTOCOL_ERROR;
-            }
-#else
             result = s64_direct_list_summary(
                 &http,
                 WORK_URL,
@@ -930,7 +655,6 @@ static void list_open_remote(S64DocumentType type)
                 summary,
                 &total
             );
-#endif
             if (result != S64_STANDALONE_OK) {
                 set_status(s64_standalone_result_message(result));
                 return;
@@ -962,54 +686,6 @@ static void list_open_remote(S64DocumentType type)
             ++index;
         }
     }
-#else
-    selected_state = 0u;
-    if (destination.type == S64_DESTINATION_STANDALONE) {
-        S64StandaloneResult result = s64_standalone_list_documents(
-            &http,
-            WORK_URL,
-            destination.allow_insecure_http,
-            STANDALONE_SESSION,
-            choose_standalone_summary,
-            0,
-            0,
-            0
-        );
-        if (result != S64_STANDALONE_OK) {
-            set_status(s64_standalone_result_message(result));
-            return;
-        }
-    } else {
-#ifndef S64_STANDALONE_ONLY
-        S64WordPressResult result = s64_wordpress_list_documents(
-            &http,
-            WORK_URL,
-            destination.allow_insecure_http,
-            &session.wordpress,
-            choose_wordpress_summary,
-            0,
-            0,
-            0
-        );
-        if (result != S64_WORDPRESS_OK) {
-            set_status(s64_wordpress_result_message(result));
-            return;
-        }
-#else
-        set_status("WordPress deferred");
-        return;
-#endif
-    }
-
-    if (selected_state == 2u) {
-        set_status("Remote open cancelled");
-        return;
-    }
-    if (selected_state == 0u) {
-        set_status("No document selected");
-        return;
-    }
-#endif
     if (!prompt_yes_no("REPLACE CURRENT DOCUMENT? Y/N")) {
         set_status("Remote open cancelled");
         return;
@@ -1027,58 +703,11 @@ static void list_open_remote(S64DocumentType type)
         return;
     }
 
-#ifndef S64_PERSISTENT_RUNTIME_FIT
     document_replaced = 1u;
     document_changed = 1u;
-#endif
-#ifdef S64_INDEPENDENT_PUBLISHER
-    /* A streaming remote read can replace only part of the live buffer.
-     * Never allow partial data to be published or saved as a downloaded file. */
-    source_loaded = 0u;
-    remote_downloaded = 0u;
-    local_document.filename[0] = '\0';
-    s64_publish_state_clear_remote(&publish_state);
-    print_value(STATUS_ROW, "", "Loading...");
-#endif
 
     if (destination.type == S64_DESTINATION_STANDALONE) {
         S64StandaloneResult result;
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-        S64PersistentOpenStage stage;
-        S64DocumentResult document_result;
-
-#ifdef S64_MANAGED_OVERLAY
-        if (!s64_persistent_open_stage_init(&stage, &managed_runtime.reu_control)) {
-            set_status("Remote open storage unavailable");
-            return;
-        }
-#else
-        /* This diagnostic path needs the persistent owner's allocator. */
-        set_status("Remote open requires managed owner");
-        return;
-#endif
-        result = s64_persistent_standalone_open_stage(
-            &http,
-            WORK_URL,
-            destination.allow_insecure_http,
-            &stage
-        );
-        if (result == S64_STANDALONE_OK) {
-            document_result = s64_persistent_open_stage_commit(
-                &stage, &document);
-            if (stage.recovery_required) {
-                /* Do not resume editing or overwrite the retained backup. */
-                clrscr();
-                cputs("Restore failed. Stop; REU backup retained.");
-                for (;;) { }
-            }
-            if (document_result == S64_DOCUMENT_SINK_ERROR) {
-                result = S64_STANDALONE_RESPONSE_TOO_LARGE;
-            } else if (document_result != S64_DOCUMENT_OK) {
-                result = S64_STANDALONE_PROTOCOL_ERROR;
-            }
-        }
-#else
         result = s64_standalone_open_document(
             &http,
             WORK_URL,
@@ -1086,44 +715,15 @@ static void list_open_remote(S64DocumentType type)
             STANDALONE_SESSION,
             &document
         );
-#endif
         if (result != S64_STANDALONE_OK) {
-#ifdef S64_INDEPENDENT_PUBLISHER
-            /* The original source is safely on SD. Clear any partial REU read. */
-            s64_buffer_init(&body);
-            s64_document_init(&document, &body);
-#endif
             set_status(s64_standalone_result_message(result));
             return;
         }
     } else {
-#ifndef S64_STANDALONE_ONLY
-        S64WordPressResult result = s64_wordpress_open_document(
-            &http,
-            WORK_URL,
-            destination.allow_insecure_http,
-            &session.wordpress,
-            &document
-        );
-        if (result != S64_WORDPRESS_OK) {
-            set_status(s64_wordpress_result_message(result));
-            return;
-        }
-#else
         set_status("WordPress deferred");
         return;
-#endif
     }
 
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-    document_replaced = 1u;
-    document_changed = 1u;
-#endif
-#ifdef S64_INDEPENDENT_PUBLISHER
-    /* The portable source contains no publishing-service identity. */
-    document.type = type;
-    (void)s64_document_set_slug(&document, WORK_SELECTION);
-#endif
     if (!s64_publish_state_bind_remote(
             &publish_state,
             &destination,
@@ -1134,15 +734,9 @@ static void list_open_remote(S64DocumentType type)
         return;
     }
 
-#ifdef S64_INDEPENDENT_PUBLISHER
-    s64_local_init(&local_document, &dos, &document);
-    source_loaded = 1u;
-    remote_downloaded = 1u;
-#endif
     set_status("Remote document opened");
 }
 
-#ifndef S64_INDEPENDENT_PUBLISHER
 static void preview_emit(
     uint8_t row,
     uint8_t column,
@@ -1294,83 +888,13 @@ static void import_plain_text(void)
     document_changed = 1u;
     set_status("Text imported; save as source");
 }
-#endif
-
-#ifdef S64_INDEPENDENT_PUBLISHER
-static void load_local_source(void)
-{
-    S64LocalResult result;
-    if (!capabilities.dos_target) {
-        set_status("C64U DOS unavailable");
-        return;
-    }
-    if (!prompt_text("OPEN .8TML: ", WORK_PROMPT,
-            S64_LOCAL_FILENAME_CAPACITY, 0u)) {
-        set_status("Local open cancelled");
-        return;
-    }
-    if (s64_dos_change_dir(&dos, S64_PACKAGE_DIRECTORY) != S64_DOS_OK) {
-        set_status("Storage not ready");
-        return;
-    }
-    print_value(STATUS_ROW, "", "Loading...");
-    result = s64_local_open(&local_document, WORK_PROMPT, 1u);
-    if (result != S64_LOCAL_OK) {
-        /* An unsuccessful read may have partially replaced the REU source.
-         * Do not allow an earlier remote download/save operation to continue. */
-        source_loaded = 0u;
-        remote_downloaded = 0u;
-        local_document.filename[0] = '\0';
-        s64_publish_state_clear_remote(&publish_state);
-        s64_buffer_init(&body);
-        s64_document_init(&document, &body);
-        set_status(s64_local_result_message(&local_document, result));
-        return;
-    }
-    source_loaded = 1u;
-    remote_downloaded = 0u;
-    s64_publish_state_clear_remote(&publish_state);
-    set_status("Local .8TML loaded");
-}
-
-static void save_remote_source(void)
-{
-    S64LocalResult result;
-    if (!remote_downloaded) {
-        set_status("Open a remote page/post first");
-        return;
-    }
-    if (!prompt_text("SAVE NEW .8TML: ", WORK_PROMPT,
-            S64_LOCAL_FILENAME_CAPACITY, 0u)) {
-        set_status("Download save cancelled");
-        return;
-    }
-    if (s64_dos_change_dir(&dos, S64_PACKAGE_DIRECTORY) != S64_DOS_OK) {
-        set_status("Storage not ready");
-        return;
-    }
-    print_value(STATUS_ROW, "", "Saving...");
-    result = s64_local_save_as(&local_document, WORK_PROMPT, 0u);
-    if (result != S64_LOCAL_OK) {
-        set_status(s64_local_result_message(&local_document, result));
-        return;
-    }
-    remote_downloaded = 0u;
-    set_status("Saved .8TML; reopen in Editor");
-}
-#endif
 
 static void connect_destination(void)
 {
     S64DestinationResult url_result;
 
-#ifdef S64_DIRECT_PUBLISHER
     if (!network_available) {
         set_status("C64U network target unavailable");
-#else
-    if (!capabilities.http_target) {
-        set_status("C64U HTTP target unavailable");
-#endif
         return;
     }
     if (destination.type == S64_DESTINATION_NONE) {
@@ -1378,22 +902,10 @@ static void connect_destination(void)
         return;
     }
 
-    clear_session();
+    s64_publish_state_set_connected(&publish_state, 0u);
 
     if (destination.type == S64_DESTINATION_STANDALONE) {
         S64StandaloneResult result;
-
-#ifndef S64_DIRECT_PUBLISHER
-        if (!prompt_text(
-                "PASSWORD: ",
-                WORK_SECRET,
-                (unsigned char)PROMPT_CAPACITY,
-                1u
-            )) {
-            set_status("Login cancelled");
-            return;
-        }
-#endif
 
         url_result = s64_destination_connection_url(
             &destination,
@@ -1406,22 +918,8 @@ static void connect_destination(void)
             return;
         }
 
-#ifdef S64_DIRECT_PUBLISHER
-#ifdef S64_INDEPENDENT_PUBLISHER
-        print_value(STATUS_ROW, "", "Connecting...");
-#endif
         result = s64_direct_publisher_test(&http, WORK_URL,
             destination.allow_insecure_http);
-#else
-        result = s64_standalone_login(
-            &http,
-            WORK_URL,
-            WORK_SECRET,
-            destination.allow_insecure_http,
-            STANDALONE_SESSION
-        );
-        memset(WORK_SECRET, 0, PROMPT_CAPACITY);
-#endif
         if (result == S64_STANDALONE_OK) {
             s64_publish_state_set_connected(&publish_state, 1u);
             set_status("Standalone connection ready");
@@ -1431,64 +929,7 @@ static void connect_destination(void)
         return;
     }
 
-#ifndef S64_STANDALONE_ONLY
-    if (destination.type == S64_DESTINATION_WORDPRESS) {
-        S64WordPressResult result;
-
-        if (!prompt_text(
-                "USERNAME: ",
-                WORK_USERNAME,
-                (unsigned char)USERNAME_CAPACITY,
-                0u
-            )
-            || !prompt_text(
-                "APP PASSWORD: ",
-                WORK_PROMPT,
-                (unsigned char)PROMPT_CAPACITY,
-                1u
-            )) {
-            memset(WORK_PROMPT, 0, PROMPT_CAPACITY);
-            set_status("Login cancelled");
-            return;
-        }
-
-        if (!s64_wordpress_session_configure(
-                &session.wordpress,
-                WORK_USERNAME,
-                WORK_PROMPT
-            )) {
-            memset(WORK_PROMPT, 0, PROMPT_CAPACITY);
-            set_status("Invalid WordPress credentials");
-            return;
-        }
-        memset(WORK_PROMPT, 0, PROMPT_CAPACITY);
-
-        url_result = s64_destination_connection_url(
-            &destination,
-            WORK_URL,
-            (uint16_t)S64_DESTINATION_URL_CAPACITY
-        );
-        if (url_result != S64_DESTINATION_OK) {
-            set_status(s64_destination_result_message(url_result));
-            return;
-        }
-
-        result = s64_wordpress_test_connection(
-            &http,
-            WORK_URL,
-            destination.allow_insecure_http,
-            &session.wordpress
-        );
-        if (result == S64_WORDPRESS_OK) {
-            s64_publish_state_set_connected(&publish_state, 1u);
-            set_status("WordPress connection ready");
-        } else {
-            set_status(s64_wordpress_result_message(result));
-        }
-    }
-#else
     set_status("WordPress deferred");
-#endif
 }
 
 int main(void)
@@ -1523,7 +964,6 @@ int main(void)
         return 1;
     }
 
-#ifndef S64_INDEPENDENT_PUBLISHER
     s64_handoff_init(WORK_HANDOFF);
     if (!s64_handoff_load(WORK_HANDOFF)
         || !s64_handoff_apply_document(WORK_HANDOFF, &body, &document)) {
@@ -1531,34 +971,14 @@ int main(void)
         cputs("RUN EDITOR FIRST\r\n");
         return 1;
     }
-#else
-    if (s64_reu_probe_banks() != 256u) {
-        cputs("16 MB REU REQUIRED\r\n");
-        return 1;
-    }
-    s64_buffer_init(&body);
-    s64_document_init(&document, &body);
-#endif
 
 #endif
-#ifdef S64_DIRECT_PUBLISHER
     http.execute = s64_uci_execute;
     network_available = s64_uci_probe_target(0x03u);
-#else
-    s64_http_init(&http, s64_uci_execute);
-#endif
     s64_dos_init(&dos, s64_uci_execute, S64_DOS_TARGET_PRIMARY);
-#ifdef S64_INDEPENDENT_PUBLISHER
-    s64_local_init(&local_document, &dos, &document);
-    source_loaded = 0u;
-    remote_downloaded = 0u;
-#endif
     s64_uci_probe_capabilities(&capabilities);
     s64_destination_clear(&destination);
     s64_publish_state_init(&publish_state);
-#ifndef S64_DIRECT_PUBLISHER
-    memset(&session, 0, sizeof(session));
-#endif
 #ifndef S64_MANAGED_OVERLAY
     document_changed = 0u;
     document_replaced = 0u;
@@ -1575,25 +995,17 @@ int main(void)
 
         if (key == '1') {
             open_settings();
-#ifdef S64_INDEPENDENT_PUBLISHER
-        } else if (key == 'l' || key == 'L') {
-            load_local_source();
-        } else if (key == 'd' || key == 'D') {
-            save_remote_source();
-#endif
         } else if (key == '2') {
             connect_destination();
         } else if (key == '3') {
             save_remote_document();
         } else if (key == '4') {
             toggle_document_status();
-#ifdef S64_DIRECT_PUBLISHER
         } else if (key == 't' || key == 'T') {
             document.type = document.type == S64_DOCUMENT_PAGE
                 ? S64_DOCUMENT_POST : S64_DOCUMENT_PAGE;
             s64_publish_state_clear_remote(&publish_state);
             mark_document_changed();
-#endif
         } else if (key == '5') {
             delete_remote_document();
         } else if (key == '6') {
@@ -1601,7 +1013,6 @@ int main(void)
         } else if (key == '7') {
             list_open_remote(S64_DOCUMENT_POST);
         }
-#ifndef S64_INDEPENDENT_PUBLISHER
         else if (key == '8') {
             preview_document();
         } else if (key == '9') {
@@ -1609,7 +1020,6 @@ int main(void)
         } else if (key == '0') {
             import_plain_text();
         }
-#endif
         else if (key == CH_STOP) {
             return_to_editor();
         }

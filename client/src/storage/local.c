@@ -1,8 +1,6 @@
 #include "storage/local.h"
 #ifdef S64_DOCUMENT_8TML
 #include "platform/package_paths.h"
-#endif
-#ifdef S64_DOCUMENT_8TML
 #include "charset.h"
 #endif
 
@@ -66,7 +64,6 @@ static S64DocumentKind filename_kind(const char* name)
     return S64_DOCUMENT_KIND_TEXT;
 }
 
-#ifndef S64_STORAGE_READ_ONLY
 static const char* recovery_filename(S64DocumentKind kind)
 {
     if (kind == S64_DOCUMENT_KIND_8SS) return S64_LOCAL_RECOVERY_8SS;
@@ -97,17 +94,13 @@ static S64LocalResult find_recovery(S64LocalDocument* local, const char** filena
     }
     return S64_LOCAL_OK;
 }
-#endif
-#endif
 
-#ifdef S64_DOCUMENT_8TML
 /* DOS's working directory is shared per target. Select it immediately before
  * each operation so Settings, Publisher and recovery can never redirect a
  * subsequent document write. Do not automatically migrate older files. */
 static S64DosResult select_source_dir(S64Dos* dos, uint8_t create)
 {
     S64DosResult result = s64_dos_change_dir(dos, S64_PACKAGE_DOCUMENTS_DIRECTORY);
-#ifndef S64_STORAGE_READ_ONLY
     if (result == S64_DOS_NOT_FOUND && create) {
         result = s64_dos_change_dir(dos, S64_PACKAGE_DIRECTORY);
         if (result != S64_DOS_OK) return result;
@@ -115,9 +108,6 @@ static S64DosResult select_source_dir(S64Dos* dos, uint8_t create)
         if (result != S64_DOS_OK) return result;
         return s64_dos_change_dir(dos, S64_PACKAGE_DOCUMENTS_DIRECTORY);
     }
-#else
-    (void)create;
-#endif
     return result;
 }
 
@@ -143,11 +133,6 @@ static uint8_t filename_copy(char* destination, const char* filename, uint8_t mo
     uint8_t has_extension = 0u;
     char value;
 
-
-#ifndef S64_DOCUMENT_8TML
-    /* Extensionless legacy files retain their exact filename. */
-    if (mode == FILENAME_OPEN) mode = FILENAME_EXACT;
-#endif
     length = 0u;
     if (destination == 0 || filename == 0 || filename[0] == '\0') return 0u;
 

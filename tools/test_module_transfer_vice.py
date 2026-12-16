@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prove both irreversible transfer entries restore cc65's installed IRQ."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import time
@@ -69,8 +70,9 @@ int main(void) {
         command = ["xvfb-run", "-a", "x64sc", "+sound", "-reu", "-reusize", "16384",
                    "-autostartprgmode", "1", "-binarymonitor",
                    "-binarymonitoraddress", "ip4://127.0.0.1:6529"]
+        rom_dir = Path(os.environ.get("S64_VICE_ROM_DIR", "/tmp/see64you-roms"))
         for kind in ("kernal", "basic", "chargen"):
-            command += [f"-{kind}", str(Path('/tmp/see64you-roms') / f'{kind}.rom')]
+            command += [f"-{kind}", str(rom_dir / f"{kind}.rom")]
         with (OUT / "vice.log").open('w') as log:
             process = subprocess.Popen([*command, '-autostart', str(prg)], stdout=log, stderr=log)
             monitor = None

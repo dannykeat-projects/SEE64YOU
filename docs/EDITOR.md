@@ -10,6 +10,8 @@ Click in the text to place the cursor. Hold the left mouse button and drag acros
 
 With word wrap enabled, a word that would cross the right margin moves to the next screen row. An unbroken word wider than the screen splits at the margin. These visual breaks leave the saved text unchanged.
 
+Go to Line counts source lines from 1. It moves to the start of the requested line, including after Undo or Redo. Wrapped rows do not add line numbers.
+
 F1 toggles MARK selection; F3 copies, F5 cuts, F7 pastes. Ctrl+S saves and Ctrl+Shift+S uses Save As where the keyboard mapping supports those chords. Ctrl+O opens; Ctrl+F searches; F2/F4 repeat the search; Ctrl+H or F6 replaces; Ctrl+G goes to a line; Ctrl+Delete deletes back to the previous Ctrl+Left word boundary as one undoable edit, or deletes the active selection; Ctrl+Z / Ctrl+Shift+Z undo/redo; Ctrl+W toggles visual word wrap. See [input](INPUT.md) for C64/USB mapping and physical acceptance limitations.
 
 The 8TML Format menu provides Bold, Italic, List, Link and Heading. **Heading** toggles a level-one heading on the current line. **Format → Link** (Ctrl+K where mapped) inserts `[text](destination)` as ordinary source text. Mark up to 80 characters first to use the selection as the link label, or enter a label at the prompt. Supply a relative `.8tml` path or an `http://` / `https://` URL. With no selection, using Link when the cursor is inside a simple existing link changes its URL, preserving the label. RUN/STOP cancels prompts, and Undo reverses the completed link edit. The native URL prompt accepts up to 254 characters. Type longer links directly into the source. For 8SS and general text, type all source directly. The Editor preserves unknown metadata and markup.

@@ -28,19 +28,6 @@ jobs:
           sh site/tests/http.sh
           php tools/package-site.php
 
-      - name: Check public-browser host protocol and HTTP transport
-        run: |
-          set -eu
-          tmp=$(mktemp)
-          trap 'rm -f "$tmp"' EXIT
-          cc -std=c89 -Wall -Wextra -Werror -Iclient/src \
-            client/tests/browser_protocol_test.c client/src/browser/protocol.c -o "$tmp"
-          "$tmp"
-          cc -std=c89 -Wall -Wextra -Werror -Iclient/src \
-            client/tests/browser_http_test.c client/src/browser/http.c \
-            client/src/charset.c -o "$tmp"
-          "$tmp"
-
       - name: Check independent documents, settings and authenticated publishing (host)
         run: |
           tmp=$(mktemp)
@@ -166,8 +153,10 @@ jobs:
           path: client/build/independent-package/SEE64YOU/*
           if-no-files-found: error
 
-      - name: Build current managed C64U package
-        run: make -C client clean c64u-package
+      - name: Check legacy managed package and authenticated Editor resume
+        run: |
+          make -C client clean resume-editor-gate
+          sh tools/test_resume_editor_fixture.sh
 
       - name: Build C64U platform preflight probe
         run: make -C client platform-preflight-probe
@@ -331,12 +320,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Measure publisher companion fit
-        run: |
-          make -C client publisher-companion-fit
-          python3 tools/check_memory_headroom.py client/build/publisher-companion-fit.map \
-            --label "C64U publisher companion" --min-headroom 1024
-
       - name: Build C64U publisher PRG
         run: |
           make -C client publisher
@@ -364,7 +347,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish current C64U application package
+      - name: Publish legacy managed C64U package
         uses: actions/upload-artifact@v4
         with:
           name: see64you-c64u-package

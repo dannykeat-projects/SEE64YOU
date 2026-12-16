@@ -1,7 +1,4 @@
 #include "publisher/settings_store.h"
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-#include "publisher/workspace.h"
-#endif
 #include "charset.h"
 #include "platform/package_paths.h"
 
@@ -281,20 +278,9 @@ static S64SettingsStoreResult save_named(
 {
     S64DosResult result;
     S64SettingsExchange* verified;
-#ifndef S64_PERSISTENT_RUNTIME_FIT
     static S64SettingsExchange verified_storage;
-#endif
 
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-    if (S64_SETTINGS_WORK_VERIFY_OFFSET + sizeof(S64SettingsExchange)
-            > S64_PUBLISH_WORKSPACE_CAPACITY) {
-        return S64_SETTINGS_STORE_INVALID;
-    }
-    verified = (S64SettingsExchange*)
-        &s64_publisher_workspace.bytes[S64_SETTINGS_WORK_VERIFY_OFFSET];
-#else
     verified = &verified_storage;
-#endif
 
     if (dos == 0 || path == 0 || filename == 0 || settings == 0) {
         return S64_SETTINGS_STORE_INVALID;

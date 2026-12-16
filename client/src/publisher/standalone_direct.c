@@ -8,13 +8,6 @@
 #include "publisher/source_json.h"
 #endif
 
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-#include "publisher/persistent_services.h"
-#define s64_document_slug_valid s64_persistent_document_slug_valid
-#define s64_document_type_name s64_persistent_document_type_name
-#define s64_document_write_wire s64_persistent_document_write_wire
-#endif
-
 #include <string.h>
 
 #define HOST_CAPACITY 96u
@@ -23,23 +16,11 @@
 #define REPLY_TEXT_CAPACITY 256u
 
 /* One synchronous request at a time. Do not retain document payloads in RAM. */
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-#define uri ((char*)&s64_publisher_workspace.bytes[0])
-#define line ((char*)&s64_publisher_workspace.bytes[256])
-/* Challenge path is consumed before this area becomes response-header scratch. */
-#define challenge_uri ((char*)&s64_publisher_workspace.bytes[256])
-#define host ((char*)&s64_publisher_workspace.bytes[512])
-#define reply_text ((char*)&s64_publisher_workspace.bytes[S64_PUBLISH_WORK_DIRECT_REPLY_OFFSET])
-typedef char S64PersistentDirectWorkspaceFits[
-    S64_PUBLISH_WORKSPACE_CAPACITY - 864u
-];
-#else
 static char host[HOST_CAPACITY], uri[URI_CAPACITY];
 #define line ((char*)&s64_publisher_workspace.bytes[0])
 /* Challenge path is sent before the response header reuses this area. */
 #define challenge_uri ((char*)&s64_publisher_workspace.bytes[0])
 #define reply_text ((char*)&s64_publisher_workspace.bytes[S64_PUBLISH_WORK_AUX_OFFSET])
-#endif
 extern uint8_t s64_direct_key_bytes[S64_HMAC_SHA256_KEY_SIZE];
 extern uint8_t s64_direct_key_ready;
 #define direct_key s64_direct_key_bytes
@@ -68,12 +49,6 @@ typedef struct {
 } Reply;
 
 static uint16_t text_length;
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-uint8_t s64_persistent_direct_trace;
-#define S64_DIRECT_TRACE(value) (s64_persistent_direct_trace = (value))
-#else
-#define S64_DIRECT_TRACE(value) ((void)0)
-#endif
 
 static int equal_ci(const char* left, const char* right, uint8_t count)
 {
@@ -342,13 +317,10 @@ static S64StandaloneResult request(S64HttpTransport* transport, const char* url,
     const char* value;
     uint8_t i;
 
-    S64_DIRECT_TRACE(1u);
     if (!transport || !transport->execute) return S64_STANDALONE_INVALID_ARGUMENT;
     result = parse_url(url, allow_http);
     if (result != S64_STANDALONE_OK) return result;
-    S64_DIRECT_TRACE(2u);
     if (!key_ready) return S64_STANDALONE_AUTH_FAILED;
-    S64_DIRECT_TRACE(3u);
     query = strchr(uri, '?');
     if (!query || (uint16_t)(query - uri) + sizeof("?action=challenge") > 256u)
         return S64_STANDALONE_INVALID_ARGUMENT;
@@ -362,23 +334,19 @@ static S64StandaloneResult request(S64HttpTransport* transport, const char* url,
     }
 
     s64_sha256_final(&body_hash.sha, digest);
-    S64_DIRECT_TRACE(4u);
 
-    /* Persistent mode reuses the body-hash area for challenge/header scratch. */
     memcpy(challenge_uri, uri, (uint16_t)(query - uri));
     strcpy(challenge_uri + (query - uri), "?action=challenge");
 
     s64_net_init(&network, transport->execute);
     result = exchange("GET", challenge_uri, 0, 0, 0, 0, 0, collect_text, 0);
     if (result != S64_STANDALONE_OK) goto cleanup;
-    S64_DIRECT_TRACE(5u);
 
     value = strstr(reply_text, "\"challenge\":\"");
     if (!value) {
         result = S64_STANDALONE_PROTOCOL_ERROR;
         goto cleanup;
     }
-    S64_DIRECT_TRACE(6u);
     value += 13;
     for (i = 0; i < 32u; ++i) {
         if (!((value[i] >= '0' && value[i] <= '9')
@@ -393,17 +361,14 @@ static S64StandaloneResult request(S64HttpTransport* transport, const char* url,
         goto cleanup;
     }
     challenge[32] = 0;
-    S64_DIRECT_TRACE(7u);
 
     i = (uint8_t)s64_direct_sign(direct_key, challenge, method, uri, digest, signature);
     if (!i) {
         result = S64_STANDALONE_PROTOCOL_ERROR;
         goto cleanup;
     }
-    S64_DIRECT_TRACE(8u);
 
     result = exchange(method, uri, challenge, signature, body_hash.length, writer, source, sink, context);
-    S64_DIRECT_TRACE(9u);
 
 cleanup:
     memset(signature, 0, sizeof(signature));
@@ -432,30 +397,6 @@ S64StandaloneResult s64_direct_publisher_test(S64HttpTransport* transport,
     return ack_result(request(transport, url, allow_http, "GET", 0, 0, collect_text, 0, 1));
 }
 
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-S64StandaloneResult s64_persistent_standalone_list_stage(
-    S64HttpTransport* transport,
-    const char* url,
-    uint8_t allow_http,
-    uint16_t index)
-{
-    uint16_t url_length = 0u;
-
-    if (!transport || !url) return S64_STANDALONE_INVALID_ARGUMENT;
-    reply_text[0] = 0;
-    if (!append_text_bounded(reply_text, REPLY_TEXT_CAPACITY, &url_length, url)
-        || !append_text_bounded(
-            reply_text, REPLY_TEXT_CAPACITY, &url_length,
-            "&format=summary&offset=")
-        || !append_decimal(
-            reply_text, REPLY_TEXT_CAPACITY, &url_length, index)) {
-        return S64_STANDALONE_INVALID_ARGUMENT;
-    }
-    return request(
-        transport, reply_text, allow_http, "GET", 0, 0,
-        collect_text, 0, 0);
-}
-#else
 S64StandaloneResult s64_direct_list_summary(
     S64HttpTransport* transport,
     const char* url,
@@ -552,34 +493,6 @@ S64StandaloneResult s64_direct_list_summary(
     summary->title[value_length] = 0;
     return S64_STANDALONE_OK;
 }
-#endif
-
-#ifdef S64_PERSISTENT_RUNTIME_FIT
-S64StandaloneResult s64_persistent_standalone_open_stage(
-    S64HttpTransport* transport,
-    const char* url,
-    uint8_t allow_http,
-    S64PersistentOpenStage* stage)
-{
-    S64StandaloneResult result;
-
-    if (!stage || !stage->address || stage->complete
-        || stage->result != S64_DOCUMENT_OK || stage->recovery_required)
-        return S64_STANDALONE_INVALID_ARGUMENT;
-    result = request(
-        transport, url, allow_http, "GET", 0, 0,
-        s64_persistent_open_stage_write, stage, 0);
-    if (stage->result == S64_DOCUMENT_SINK_ERROR)
-        return S64_STANDALONE_RESPONSE_TOO_LARGE;
-    if (result != S64_STANDALONE_OK) {
-        stage->result = S64_DOCUMENT_SINK_ERROR;
-        return result;
-    }
-    return s64_persistent_open_stage_finish(stage)
-        ? S64_STANDALONE_OK
-        : S64_STANDALONE_PROTOCOL_ERROR;
-}
-#endif
 
 S64StandaloneResult s64_standalone_save_document(S64HttpTransport* transport,
     const char* url, uint8_t allow_http, const S64StandaloneSession* session,
@@ -591,7 +504,6 @@ S64StandaloneResult s64_standalone_save_document(S64HttpTransport* transport,
     return ack_result(result);
 }
 
-#ifndef S64_PERSISTENT_RUNTIME_FIT
 typedef struct {
     S64DocumentWireReader reader;
     S64Document* document;
@@ -631,8 +543,6 @@ S64StandaloneResult s64_standalone_open_document(S64HttpTransport* transport,
     return result;
 }
 
-#endif
-
 typedef struct { const char* type; const char* slug; } DeleteBody;
 static int write_delete(S64DocumentSink sink, void* context, const void* source)
 {
@@ -668,7 +578,6 @@ S64StandaloneResult s64_standalone_delete_document(S64HttpTransport* transport,
     return ack_result(request(transport, url, allow_http, "POST", write_delete, &body, collect_text, 0, 0));
 }
 
-#ifndef S64_PERSISTENT_RUNTIME_FIT
 const char* s64_standalone_result_message(S64StandaloneResult result)
 {
     switch (result) {
@@ -682,4 +591,3 @@ const char* s64_standalone_result_message(S64StandaloneResult result)
         default: return "Unexpected server reply";
     }
 }
-#endif

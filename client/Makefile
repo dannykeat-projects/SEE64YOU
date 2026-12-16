@@ -31,7 +31,6 @@ REU_PROBE_TARGET := build/reu-probe.prg
 REU_BUFFER_PROBE_TARGET := build/reu-buffer-probe.prg
 REU_EDITOR_PROBE_TARGET := build/reu-editor-probe.prg
 RECOVERY_PROBE_TARGET := build/recovery-probe.prg
-PUBLISHER_COMPANION_FIT_TARGET := build/publisher-companion-fit.prg
 PUBLISHER_TARGET := build/see64you-publisher.prg
 PUBLISHER_CHAIN_TARGET := build/S64PUB.PRG
 SETTINGS_TARGET := build/see64you-settings.prg
@@ -50,7 +49,7 @@ MANAGED_SETTINGS_RUNTIME_SOURCES := $(filter-out src/platform/code_overlay_boots
 MANAGED_SETTINGS_SOURCES = $(filter-out src/platform/chain.s src/buffer_reu.c src/document.c,$(SETTINGS_SOURCES))
 CODE_ASSET_RUNTIME_SOURCES := src/platform/code_assets_validate.c src/platform/code_assets_session.c src/platform/code_assets_session_read.c
 CODE_ASSET_SOURCES := src/platform/code_assets.c src/platform/code_assets_validate.c src/platform/code_assets_session.c src/platform/code_assets_session_build.c
-EDITOR_PROBE_SOURCES := diagnostics/editor_probe.c src/buffer.c src/history.c src/clipboard.c src/editor.c src/editor_format.c
+EDITOR_PROBE_SOURCES := diagnostics/editor_probe.c src/buffer.c src/history.c src/clipboard.c src/editor.c src/editor_format.c src/charset.c
 UI_PROBE_SOURCES := diagnostics/ui_probe.c diagnostics/ui_conio_shim.c src/buffer.c src/history.c src/clipboard.c src/editor.c src/editor_format.c src/charset.c src/ui.c src/ui_status.s
 INPUT_REPEAT_PROBE_SOURCES := diagnostics/input_repeat_probe.c src/input/input.c src/input/repeat.s src/charset.c
 PUBLISHER_CHARSET_PROBE_SOURCES := diagnostics/publisher_charset_probe.c src/buffer.c src/document.c src/charset.c
@@ -70,10 +69,7 @@ REU_PROBE_SOURCES := diagnostics/reu_probe.c src/platform/reu.c src/platform/reu
 REU_BUFFER_PROBE_SOURCES := diagnostics/reu_buffer_probe.c src/buffer_reu.c src/platform/reu.c src/platform/reu_dma.s
 REU_EDITOR_PROBE_SOURCES := diagnostics/reu_editor_probe.c src/buffer_reu.c src/history_reu.c src/clipboard.c src/editor.c src/platform/reu.c src/platform/reu_dma.s
 RECOVERY_PROBE_SOURCES := diagnostics/recovery_probe.c src/buffer.c src/document.c src/charset.c src/platform/dos.c src/storage/local.c
-PUBLISHER_CORE_SOURCES := src/charset.c src/buffer_reu.c src/document.c src/platform/uci.c src/platform/http.c src/platform/dos.c src/platform/reu.c src/platform/reu_dma.s src/publisher/destination.c src/publisher/state.c src/publisher/workspace.c src/publisher/handoff.c src/publisher/plaintext.c src/publisher/preview.c src/publisher/relay.c src/publisher/settings_bridge.c src/publisher/standalone.c
-PUBLISHER_DOCUMENT_SOURCES := src/publisher/standalone_documents.c
-PUBLISHER_COMPANION_FIT_SOURCES := diagnostics/publisher_companion_fit.c $(PUBLISHER_CORE_SOURCES) $(PUBLISHER_DOCUMENT_SOURCES)
-PUBLISHER_SOURCES := src/publisher/main.c src/platform/chain_editor.s $(filter-out src/platform/http.c src/publisher/relay.c src/publisher/standalone.c,$(PUBLISHER_CORE_SOURCES)) src/platform/network.c src/crypto/sha256.c src/publisher/direct_key.c src/publisher/direct_key_store.c src/publisher/direct_auth.c src/publisher/standalone_direct.c
+PUBLISHER_SOURCES := src/publisher/main.c src/platform/chain_editor.s src/charset.c src/buffer_reu.c src/document.c src/platform/uci.c src/platform/dos.c src/platform/reu.c src/platform/reu_dma.s src/publisher/destination.c src/publisher/state.c src/publisher/workspace.c src/publisher/handoff.c src/publisher/plaintext.c src/publisher/preview.c src/publisher/settings_bridge.c src/platform/network.c src/crypto/sha256.c src/publisher/direct_key.c src/publisher/direct_key_store.c src/publisher/direct_auth.c src/publisher/standalone_direct.c
 STANDARD_KEY_SOURCES := src/publisher/standard_keyfile.c src/publisher/standard_publish_names.c src/publisher/direct_key.c
 STANDARD_PROTOCOL_SOURCES := src/publisher/standard_transport.c src/publisher/standard_publish.c src/publisher/standard_reply.c src/publisher/standard_request.c src/publisher/direct_auth.c src/crypto/sha256.c
 INDEPENDENT_PUBLISHER_SOURCES := src/publisher/standard_main.c src/publisher/standard_display.c src/publisher/standard_mouse_state.s src/platform/dos_path.c src/charset.c src/buffer_reu.c src/document.c src/platform/uci.c src/platform/dos.c src/platform/reu.c src/platform/reu_dma.s src/platform/network.c src/storage/local.c src/publisher/settings_exchange.c src/publisher/settings_validate.c src/publisher/settings_store.c src/platform/basic_workspace_reset.s src/publisher/standard_publish_names.c src/publisher/direct_key.c $(STANDARD_PROTOCOL_SOURCES) src/platform/dos_dir.c src/publisher/local_picker.c
@@ -94,7 +90,7 @@ $(error STORAGE_ROOT must be an absolute mount path ending in /, for example /Us
 endif
 CFLAGS := -t c64 -Os -I src -DS64_NATIVE_PETSCII=1 -Wl -D,__STACKSIZE__=0x0400 '-DS64_STORAGE_ROOT_DIRECTORY="$(STORAGE_ROOT)"'
 
-.PHONY: all c64u managed-editor-fit launcher publisher settings module-manifest editor-probe ui-probe input-repeat-probe publisher-charset-probe uci-absence-probe platform-preflight-probe network-probe https-probe direct-site-probe direct-auth-probe hmac-probe settings-io-probe settings-exchange-probe settings-save-probe settings-load-probe companion-stream-probe companion-launch-probe companion-loader-target reu-probe reu-buffer-probe reu-editor-probe recovery-probe publisher-companion-fit clean
+.PHONY: all c64u managed-editor-fit launcher publisher settings module-manifest editor-probe ui-probe input-repeat-probe publisher-charset-probe uci-absence-probe platform-preflight-probe network-probe https-probe direct-site-probe direct-auth-probe hmac-probe settings-io-probe settings-exchange-probe settings-save-probe settings-load-probe companion-stream-probe companion-launch-probe companion-loader-target reu-probe reu-buffer-probe reu-editor-probe recovery-probe clean
 
 all: $(TARGET)
 
@@ -223,25 +219,12 @@ independent-editor-overlay-fit:
 	python3 ../tools/build_editor_overlay_fit.py --independent-editor
 
 INDEPENDENT_PACKAGE_DIR := build/independent-package/SEE64YOU
-INDEPENDENT_BROWSER_SOURCES := src/browser/main.c src/browser/protocol.c src/browser/http.c src/charset.c src/platform/uci.c src/platform/network.c src/platform/dos.c src/platform/reu.c src/platform/reu_dma.s src/platform/reu_runtime.c src/platform/reu_runtime_build.c src/platform/reu_runtime_allocate.c src/platform/reu_runtime_write.c src/publisher/settings_exchange.c src/publisher/settings_validate.c src/publisher/settings_store.c src/platform/basic_workspace_reset.s
-
-.PHONY: browser-palette-native-test
-browser-palette-native-test:
-	@mkdir -p build/browser-native-vice
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -o build/browser-native-vice/PALTEST.PRG tests/browser_palette_native_test.c $(filter-out src/browser/main.c,$(INDEPENDENT_BROWSER_SOURCES))
-.PHONY: independent-browser
-independent-browser: build/independent/S64WEB.PRG
 
 .PHONY: storage-context-probe
 storage-context-probe: build/storage-context-probe.prg
 build/storage-context-probe.prg: diagnostics/storage_context_probe.c src/platform/dos.c src/platform/uci.c src/charset.c src/platform/basic_workspace_reset.s
 	@mkdir -p build
 	$(CL65) $(CFLAGS) -m build/storage-context-probe.map -o $@ $^
-
-build/independent/S64WEB.PRG: $(INDEPENDENT_BROWSER_SOURCES) src/browser/protocol.h src/browser/http.h
-	@mkdir -p build/independent
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -m build/independent/browser.map -o $@ $(INDEPENDENT_BROWSER_SOURCES)
-	python3 ../tools/check_memory_headroom.py build/independent/browser.map --label independent-browser --min-headroom 1024
 
 .PHONY: independent-package
 independent-package: independent-editor-overlay-fit independent-publisher independent-settings build/managed-handoff-launcher.prg
@@ -324,7 +307,7 @@ publisher-overlay-fit:
 .PHONY: managed-publisher-fit
 managed-publisher-fit: $(PUBLISHER_SOURCES) $(MANAGED_PUBLISHER_RUNTIME_SOURCES)
 	@mkdir -p build
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -DS64_STANDALONE_ONLY=1 -DS64_DIRECT_PUBLISHER=1 -m build/managed-publisher-fit.map -o build/managed-publisher-fit.prg $(PUBLISHER_SOURCES) $(MANAGED_PUBLISHER_RUNTIME_SOURCES)
+	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -m build/managed-publisher-fit.map -o build/managed-publisher-fit.prg $(PUBLISHER_SOURCES) $(MANAGED_PUBLISHER_RUNTIME_SOURCES)
 	python3 ../tools/check_memory_headroom.py build/managed-publisher-fit.map --label managed-publisher-fit --min-headroom 1024
 
 $(MANAGED_EDITOR_FIT_TARGET): $(C64U_SOURCES) $(MANAGED_EDITOR_RUNTIME_SOURCES)
@@ -417,12 +400,12 @@ independent-publisher: $(INDEPENDENT_PUBLISHER_TARGET)
 
 $(INDEPENDENT_PUBLISHER_TARGET): $(INDEPENDENT_PUBLISHER_SOURCES)
 	@mkdir -p build/independent
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -DS64_STANDALONE_ONLY=1 -DS64_DIRECT_PUBLISHER=1 -DS64_INDEPENDENT_PUBLISHER=1 -DS64_STORAGE_READ_ONLY=1 -m build/independent/publisher.map -o $@ $(INDEPENDENT_PUBLISHER_SOURCES)
+	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -DS64_INDEPENDENT_PUBLISHER=1 -DS64_STORAGE_READ_ONLY=1 -m build/independent/publisher.map -o $@ $(INDEPENDENT_PUBLISHER_SOURCES)
 	python3 ../tools/check_memory_headroom.py build/independent/publisher.map --label independent-publisher --min-headroom 1024
 
 $(PUBLISHER_TARGET): $(PUBLISHER_SOURCES)
 	@mkdir -p build
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -DS64_STANDALONE_ONLY=1 -DS64_DIRECT_PUBLISHER=1 -m build/see64you-publisher.map -o $@ $(PUBLISHER_SOURCES)
+	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -m build/see64you-publisher.map -o $@ $(PUBLISHER_SOURCES)
 
 $(PUBLISHER_CHAIN_TARGET): $(PUBLISHER_TARGET)
 	cp $< $@
@@ -467,12 +450,6 @@ $(MANAGED_SETTINGS_TARGET): $(MANAGED_SETTINGS_SOURCES) $(MANAGED_SETTINGS_RUNTI
 	@mkdir -p build
 	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -DS64_MANAGED_OVERLAY=1 -DS64_SETTINGS_CONFIG_ONLY=1 -m build/managed-settings.map -o $@ $(MANAGED_SETTINGS_SOURCES) $(MANAGED_SETTINGS_RUNTIME_SOURCES)
 	python3 ../tools/check_memory_headroom.py build/managed-settings.map --label managed-settings --min-headroom 1024
-
-publisher-companion-fit: $(PUBLISHER_COMPANION_FIT_TARGET)
-
-$(PUBLISHER_COMPANION_FIT_TARGET): $(PUBLISHER_COMPANION_FIT_SOURCES)
-	@mkdir -p build
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -DS64_STANDALONE_ONLY=1 -m build/publisher-companion-fit.map -o $@ $(PUBLISHER_COMPANION_FIT_SOURCES)
 
 recovery-probe: $(RECOVERY_PROBE_TARGET)
 

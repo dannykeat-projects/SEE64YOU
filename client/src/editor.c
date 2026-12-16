@@ -1550,7 +1550,7 @@ int s64_editor_go_to_line(S64Editor* editor, unsigned int line_number)
 
     if (current_line > line_number && position != 0u) {
         --position; /* Skip the newline that ends the preceding line. */
-        while (position != 0u) {
+        while (position != 0u && current_line > line_number) {
             count = position > sizeof(editor_scan) ? sizeof(editor_scan) : position;
             position -= count;
             if (s64_buffer_read(&editor->buffer, position, editor_scan, count) != count)
@@ -1559,7 +1559,7 @@ int s64_editor_go_to_line(S64Editor* editor, unsigned int line_number)
             while (next != editor_scan) {
                 if (*--next == '\n' && --current_line == line_number) {
                     position += (unsigned int)(next - editor_scan) + 1u;
-                    goto located;
+                    break;
                 }
             }
         }
@@ -1581,7 +1581,6 @@ int s64_editor_go_to_line(S64Editor* editor, unsigned int line_number)
         position += next == 0 ? count : (unsigned int)(next - editor_scan);
     }
 
-located:
     if (current_line != line_number || s64_buffer_read_error(&editor->buffer)
         || !s64_buffer_move_cursor(&editor->buffer, position)) {
         return 0;

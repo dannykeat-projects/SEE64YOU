@@ -77,7 +77,7 @@ def compile_publisher_overlay_fit(client: Path, *, make: str = "make",
                                 + list(runtime) + list(CONTENT) + list(NETWORK)
                                 + list(RESIDENT_SUPPORT)))
     flags = shlex.split(values["CFLAGS"]) + [
-        "-DS64_CODE_ASSET_PUBLISHER=1", "-DS64_MANAGED_OVERLAY=1", "-DS64_REU_BUFFER=1", "-DS64_STANDALONE_ONLY=1", "-DS64_DIRECT_PUBLISHER=1",
+        "-DS64_CODE_ASSET_PUBLISHER=1", "-DS64_MANAGED_OVERLAY=1", "-DS64_REU_BUFFER=1",
     ]
     program = fit.compile_overlay_layout(
         client, client / "build" / "publisher-overlay-fit", sources,

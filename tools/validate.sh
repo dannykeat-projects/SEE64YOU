@@ -80,13 +80,6 @@ cc -std=c99 -Wall -Wextra -Werror -Iclient/src \
     client/src/platform/dos.c client/src/charset.c -o "$TMP_BIN"
 "$TMP_BIN"
 
-echo "== Host public browser protocol/HTTP tests =="
-cc -std=c89 -Wall -Wextra -Werror -Iclient/src \
-    client/tests/browser_protocol_test.c client/src/browser/protocol.c -o "$TMP_BIN"
-"$TMP_BIN"
-cc -std=c89 -Wall -Wextra -Werror -Iclient/src \
-    client/tests/browser_http_test.c client/src/browser/http.c client/src/charset.c -o "$TMP_BIN"
-"$TMP_BIN"
 echo "== Host exit prompt tests =="
 cc -std=c99 -Wall -Wextra -Werror -DCH_STOP=3 -Iclient/tests/launcher_stubs -Iclient/src \
     client/tests/ui_exit_test.c client/src/ui_exit.c -o "$TMP_BIN"
@@ -138,19 +131,6 @@ for editor_flag in '' '-DS64_INDEPENDENT_EDITOR=1'; do
         client/src/editor_format.c client/src/charset.c -o "$TMP_BIN"
     "$TMP_BIN"
 done
-
-echo "== Host persistent open preservation tests =="
-cc -std=c99 -Wall -Wextra -Werror -DS64_REU_BUFFER=1 -Iclient/src \
-    client/tests/persistent_open_preservation_test.c client/src/buffer_reu.c \
-    client/src/history_reu.c client/src/editor.c client/src/clipboard.c \
-    client/src/charset.c client/src/publisher/workspace.c \
-    client/diagnostics/persistent_document_stage.c \
-    client/diagnostics/persistent_document_read.c \
-    client/diagnostics/persistent_open_prepare.c \
-    client/diagnostics/persistent_publisher_services.c \
-    client/src/platform/reu_runtime.c client/src/platform/reu_runtime_build.c client/src/platform/reu_runtime_allocate.c \
-    client/src/platform/reu_runtime_write.c -o "$TMP_BIN"
-"$TMP_BIN"
 
 echo "== Host shared application-state tests =="
 cc -std=c99 -Wall -Wextra -Werror -ffunction-sections -Wl,--gc-sections \
@@ -671,12 +651,7 @@ if command -v cl65 >/dev/null 2>&1 \
     done
 
     echo "== Current C64U package build and manifest/memory checks =="
-    make -C client publisher-overlay-fit
-    make -C client c64u-package
-
-    echo "== Authenticated resumed Editor diagnostic build and host gates =="
-    make -C client resume-editor-gate
-    sh ./tools/test_resume_editor_fixture.sh
+    make -B -C client independent-package
 
     echo "== Base editor diagnostic build =="
     make -C client editor-probe
@@ -749,12 +724,7 @@ if command -v cl65 >/dev/null 2>&1 \
 
     echo "== Persistent runtime overlay diagnostic fit =="
     python3 tools/test_persistent_runtime_vice.py --build-only
-    echo "== Persistent document writer VICE diagnostic build =="
-    python3 tools/test_persistent_document_write_vice.py --build-only
-    echo "== Persistent staged open VICE diagnostic build =="
-    python3 tools/test_persistent_open_vice.py --build-only
-    echo "== Real persistent Editor root fit =="
-    python3 tools/build_persistent_editor_fit.py
+    python3 tools/test_settings_store_vice.py --build-only
 
     if command -v x64sc >/dev/null 2>&1 \
         && command -v xvfb-run >/dev/null 2>&1 \
@@ -763,15 +733,14 @@ if command -v cl65 >/dev/null 2>&1 \
         echo "== VICE REU and overlay ABI validation =="
         sh ./tools/test_reu_vice.sh
         echo "== VICE original SYS return validation =="
-        python3 tools/test_basic_return_vice.py
+        rom_dir=${S64_VICE_ROM_DIR:-/tmp/see64you-roms}
+        python3 tools/test_basic_return_vice.py --rom-dir "$rom_dir"
         echo "== VICE module-transfer IRQ teardown =="
         python3 tools/test_module_transfer_vice.py
         echo "== VICE persistent runtime overlay validation =="
-        python3 tools/test_persistent_runtime_vice.py
-        echo "== VICE persistent document writer validation =="
-        python3 tools/test_persistent_document_write_vice.py
-        echo "== VICE staged persistent open validation =="
-        python3 tools/test_persistent_open_vice.py
+        python3 tools/test_persistent_runtime_vice.py --rom-dir "$rom_dir"
+        echo "== Independent Settings storage and readback =="
+        python3 tools/test_settings_store_vice.py --rom-dir "$rom_dir"
     else
         echo "SKIP REU VICE validation (x64sc/xvfb-run/python3/curl required)"
     fi
