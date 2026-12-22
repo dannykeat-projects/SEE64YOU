@@ -25,6 +25,11 @@ jobs:
 
       - uses: ./.github/actions/setup-cc65
 
+      - name: Check Editor overlays and interaction diagnostic fit
+        run: |
+          python3 tools/tests/editor_overlay_fit_test.py
+          python3 tools/test_editor_interactions_vice.py --build-only
+
       - name: Run manifest and release-inventory regressions
         run: |
           set -eu

@@ -153,10 +153,8 @@ jobs:
           path: client/build/independent-package/SEE64YOU/*
           if-no-files-found: error
 
-      - name: Check legacy managed package and authenticated Editor resume
-        run: |
-          make -C client clean resume-editor-gate
-          sh tools/test_resume_editor_fixture.sh
+      - name: Check Publisher overlay and Settings compatibility
+        run: make -C client publisher-overlay-fit settings managed-settings
 
       - name: Build C64U platform preflight probe
         run: make -C client platform-preflight-probe
@@ -347,25 +345,5 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish legacy managed C64U package
-        uses: actions/upload-artifact@v4
-        with:
-          name: see64you-c64u-package
-          path: client/build/c64u-package/
-          if-no-files-found: error
-          retention-days: 30
-
       - name: Run full validation
         run: sh ./tools/validate.sh
-
-      - name: Publish authenticated resumed Editor diagnostic
-        uses: actions/upload-artifact@v4
-        with:
-          name: see64you-resume-editor-gate
-          path: |
-            client/build/resume-editor-gate.prg
-            client/build/resume-editor-gate.map
-            client/build/resume-editor-fixture/*.DAT
-            client/build/resume-editor-fixture/resume_fixture.h
-          if-no-files-found: error
-          retention-days: 30

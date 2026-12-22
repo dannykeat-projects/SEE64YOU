@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a diagnostic editor image with mutually exclusive REU code overlays.
+"""Build the independent Editor and its mutually exclusive REU code overlays.
 
 This target measures whether model, file, runtime and publication code can share
 one 15 KiB C64 RAM slot, including trusted-entry bootstrap and destination
@@ -20,15 +20,15 @@ from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "client"
-GROUPS: dict[str, tuple[str, ...]] = {
-    "MODEL": ("src/editor.c", "src/editor_format.c", "src/ui_exit.c",
-              "src/platform/managed_editor_restore.c",
-              "src/platform/application_state_editor_decode.c"),
+GROUPS = {
+    "MODEL": (
+        "src/editor.c",
+        "src/clipboard.c",
+    ),
     "FILE": (
         "src/document.c",
         "src/storage/local.c",
         "src/ui.c",
-        "src/menu.c",
     ),
     "RUNTIME": (
         "src/platform/module_runtime.c",
@@ -52,34 +52,42 @@ GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "PUBLICATION": (
         "src/platform/managed_editor_prepare.c",
-        "src/platform/managed_editor_publish.c",
-        "src/platform/managed_editor_publisher_assets.c",
-        "src/platform/managed_editor_settings.c",
-        "src/platform/managed_editor_publisher_capsule.c",
-        "src/publisher/settings_session_publish.c",
-        "src/publisher/settings_validate.c",
-        "src/platform/dos_file.c",
-        "src/platform/dos_reu.c",
-        "src/platform/module_integrity.c",
-        "src/platform/application_state_editor.c",
-        "src/platform/application_state_build.c",
         "src/platform/application_state_payload.c",
+        "src/editor_format.c",
+        "src/menu.c",
+        "src/platform/module_manifest.c",
+        "src/platform/application_state.c",
+        "src/platform/managed_editor_state.c",
+        "src/ui_exit.c",
+        "src/platform/managed_editor_restore.c",
+        "src/platform/application_state_editor_decode.c",
     ),
 }
 GROUP_IDS = {"MODEL": 1, "FILE": 2, "RUNTIME": 3, "PUBLICATION": 4}
-BRIDGES: dict[str, tuple[str, ...]] = {
-    "MODEL": ("s64_application_state_decode_payload",),
-    # UI reads selection fields without entering MODEL on each redraw.
+BRIDGES = {
+    "MODEL": (
+        "s64_editor_replace_all_batched",
+    ),
     "FILE": (),
     "PUBLICATION": (
-        "s64_transfer_capsule_allocation",
-        "s64_transfer_capsule_checksum",
-        "s64_transfer_capsule_module_valid",
-        "s64_application_state_decode_editor",
+        "s64_editor_has_selection",
+        "s64_editor_selection_start",
+        "s64_editor_selection_end",
+        "s64_editor_internal_line_start",
+        "s64_editor_internal_history_begin",
+        "s64_editor_internal_history_commit",
+        "s64_editor_internal_restore_history_state",
+        "s64_editor_internal_finish_replacements",
         "s64_managed_editor_state_revoke",
-        "s64_reu_runtime_store_verified",
-        "s64_session_journal_encode",
         "s64_system_state_set_mode",
+        "s64_application_state_load_wire",
+        "s64_session_journal_encode",
+    ),
+    "RUNTIME": (
+        "s64_module_manifest_init",
+        "s64_module_manifest_loadable",
+        "s64_application_state_allocation",
+        "s64_application_state_active",
     ),
 }
 OVERLAY_LIMIT = 0x3C00
@@ -513,7 +521,7 @@ def compile_overlay_layout(
 
 def compile_editor_overlay_fit(
     client: Path, output_dir: Path, *, make: str = "make", cl65: str | None = None,
-    od65: str = "od65", independent_editor: bool = False,
+    od65: str = "od65",
 ) -> None:
     expected_output = (client / "build" / "editor-overlay-fit").resolve()
     if output_dir.resolve() != expected_output:
@@ -521,116 +529,40 @@ def compile_editor_overlay_fit(
             "The linker config writes to client/build/editor-overlay-fit; "
             f"requested output directory was {output_dir}"
         )
-    db = run([make, "-pn", "managed-editor-fit"], cwd=client)
+    db = run([make, "-pn", "independent-editor-overlay-fit"], cwd=client)
     values = make_variables(db.stdout)
     c64u, runtime = source_lists(db.stdout)
-    sources = list(dict.fromkeys(c64u + runtime + shlex.split(values.get("CODE_ASSET_RUNTIME_SOURCES", ""))
-                               + ["src/platform/code_overlay.c", "src/platform/managed_editor.c",
-                                  "src/platform/managed_editor_exit.c", "src/platform/basic_return.c",
-                                  "src/platform/basic_return_read.c",
-                                  "src/platform/managed_editor_state.c",
-                                  "src/platform/reu_runtime_write.c",
-                                  "src/platform/managed_editor_revoke.c",
-                                  "src/platform/managed_editor_restore.c",
-                                  "src/platform/application_state.c",
-                                  "src/platform/application_state_payload.c",
-                                  "src/platform/application_state_editor_decode.c",
-                                  "src/platform/application_state_wire.c",
-                                  "src/platform/managed_editor_publish.c",
-                                  "src/platform/managed_editor_prepare.c",
-                                  "src/platform/managed_editor_publisher_assets.c",
-                                  "src/platform/managed_editor_settings.c",
-                                  "src/platform/managed_editor_publisher_capsule.c",
-                                  "src/publisher/settings_session_publish.c",
-                                  "src/publisher/settings_session_revoke.c",
-                                  "src/publisher/settings_validate.c",
-                                  "src/platform/dos_file.c",
-                                  "src/platform/dos_reu.c",
-                                  "src/platform/module_integrity.c",
-                                  "src/platform/application_state_editor.c",
-                                  "src/platform/application_state_build.c",
-                                  "src/platform/module_transfer_stub.s",
-                                  "src/platform/basic_return_stub.s", "src/platform/basic_workspace_reset.s", "src/platform/crc32.c"]))
+    # Keep Makefile link order, then add overlay-only sources once.
+    sources = list(dict.fromkeys([
+        *c64u, *runtime, *shlex.split(values.get("CODE_ASSET_RUNTIME_SOURCES", "")),
+        "src/platform/code_overlay.c",
+        *(path for paths in GROUPS.values() for path in paths),
+        "src/platform/basic_return_stub.s", "src/platform/basic_workspace_reset.s",
+        "src/platform/crc32.c", "src/editor_word_scan.s", "src/editor_wrap_scan.s",
+    ]))
     flags = shlex.split(values["CFLAGS"])
     if "-DS64_REU_BUFFER=1" not in flags:
         flags.append("-DS64_REU_BUFFER=1")
     flags.append("-DS64_MANAGED_OVERLAY=1")
-    if independent_editor:
-        flags += ["-DS64_INDEPENDENT_EDITOR=1", "-DS64_NATIVE_WORD_SCAN=1",
-                  "--asm-define", "S64_MODEL_OVERLAY=1"]
-    groups = GROUPS
-    bridges = BRIDGES
-    if independent_editor:
-        # The independent Editor never launches Publisher. Keep teardown and
-        # recovery, but do not link its unreachable publishing producers.
-        retired = {
-            "src/platform/managed_editor_publish.c",
-            "src/platform/managed_editor_publisher_assets.c",
-            "src/platform/managed_editor_settings.c",
-            "src/platform/managed_editor_publisher_capsule.c",
-            "src/publisher/settings_session_publish.c",
-            "src/publisher/settings_validate.c",
-            "src/platform/application_state_build.c",
-            "src/platform/application_state_editor.c",
-            "src/platform/module_transfer_stub.s",
-        }
-        sources = [source for source in sources if source not in retired]
-        sources += ["src/editor_word_scan.s", "src/editor_wrap_scan.s"]
-        groups = {name: tuple(source for source in items
-                              if source not in retired and source != "src/editor_format.c")
-                  for name, items in GROUPS.items()}
-        # Clipboard transfers are called by MODEL editing operations. Startup also initializes the
-        # clipboard after the overlay registry is ready.
-        groups["MODEL"] += ("src/clipboard.c",)
-        # Decode the saved startup state wherever its wire payload is decoded.
-        cold_entry = ("src/ui_exit.c",
-                   "src/platform/managed_editor_restore.c",
-                   "src/platform/application_state_editor_decode.c")
-        groups["MODEL"] = tuple(source for source in groups["MODEL"] if source not in cold_entry)
-        # Use the existing PREP slot for formatting, retaining the four-asset
-        # manifest and existing checked overlay entry/return mechanism.
-        groups["FILE"] = tuple(source for source in groups["FILE"] if source != "src/menu.c")
-        # These entry/session helpers run after overlay bootstrap, outside the
-        # typing path. Keep their state resident and use checked return bridges.
-        groups["PUBLICATION"] += (
-            "src/editor_format.c", "src/menu.c", "src/platform/module_manifest.c",
-            "src/platform/application_state.c", "src/platform/managed_editor_state.c",
-            "src/publisher/settings_session_revoke.c",
-        ) + cold_entry
-        bridges = dict(BRIDGES)
-        bridges["MODEL"] = ("s64_editor_replace_all_batched",)
-        bridges["RUNTIME"] = (
-            "s64_module_manifest_init", "s64_module_manifest_loadable",
-            "s64_application_state_allocation",
-            "s64_application_state_active",
-        )
-        bridges["PUBLICATION"] = (
-            "s64_editor_has_selection", "s64_editor_selection_start",
-            "s64_editor_selection_end", "s64_editor_internal_line_start",
-            "s64_editor_internal_history_begin", "s64_editor_internal_history_commit",
-            "s64_editor_internal_restore_history_state",
-            "s64_editor_internal_finish_replacements",
-            "s64_managed_editor_state_revoke", "s64_system_state_set_mode",
-            "s64_application_state_load_wire", "s64_session_journal_encode",
-        )
+    flags += ["-DS64_INDEPENDENT_EDITOR=1", "-DS64_NATIVE_WORD_SCAN=1",
+              "--asm-define", "S64_MODEL_OVERLAY=1"]
     program = compile_overlay_layout(
-        client, output_dir, sources, groups, GROUP_IDS, bridges,
+        client, output_dir, sources, GROUPS, GROUP_IDS, BRIDGES,
         client / "cfg" / "editor-overlay-fit.cfg", flags,
         compiler=cl65 or os.environ.get("CL65") or values["CL65"] or "cl65",
         od65=od65, image_name="editor-overlay-fit",
         resident_symbols=("s64_module_descriptor_identity_valid",
                           "s64_module_descriptor_loadable",
-                          "s64_ui_render_append") if independent_editor else (),
+                          "s64_ui_render_append"),
     )
-    if independent_editor:
-        require_resident_headroom(output_dir / "editor-overlay-fit.map", 1024)
-        require_resident_descriptor_validation(output_dir / "editor-overlay-fit.map")
+    require_resident_headroom(output_dir / "editor-overlay-fit.map", 1024)
+    require_resident_descriptor_validation(output_dir / "editor-overlay-fit.map")
     generator = ROOT / "tools" / "generate_code_asset_manifest.py"
     manifest = output_dir / "S64OVL.MNF"
     run([sys.executable, str(generator), str(output_dir), "--root", str(program)], cwd=client)
     run([sys.executable, str(generator), str(output_dir), "--root", str(program),
          "--validate", str(manifest)], cwd=client)
-    print("Exact editor/code-asset manifest generated and revalidated (diagnostic only).")
+    print("Editor code asset manifest generated and validated.")
 
 
 def main() -> int:
@@ -642,14 +574,11 @@ def main() -> int:
     parser.add_argument("--make", default="make")
     parser.add_argument("--cl65")
     parser.add_argument("--od65", default="od65")
-    parser.add_argument("--independent-editor", action="store_true",
-                        help="Build independent 8TML Editor without inter-program handoff")
     args = parser.parse_args()
     try:
         compile_editor_overlay_fit(
             args.client.resolve(), args.output_dir.resolve(),
             make=args.make, cl65=args.cl65, od65=args.od65,
-            independent_editor=args.independent_editor,
         )
     except FitError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

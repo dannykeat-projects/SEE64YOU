@@ -357,43 +357,6 @@ S64WordPressResult s64_wordpress_add_authorization(
     return s64_wordpress_map_http(result);
 }
 
-const char* s64_wordpress_result_message(S64WordPressResult result)
-{
-    switch (result) {
-        case S64_WORDPRESS_OK:
-            return "OK";
-        case S64_WORDPRESS_INVALID_ARGUMENT:
-            return "Invalid WordPress setup";
-        case S64_WORDPRESS_TRANSPORT_ERROR:
-            return "Network/UCI error";
-        case S64_WORDPRESS_AUTH_FAILED:
-            return "WordPress login denied";
-        case S64_WORDPRESS_PERMISSION_DENIED:
-            return "WordPress edit denied";
-        case S64_WORDPRESS_PLUGIN_UNAVAILABLE:
-            return "See64You plugin not found";
-        case S64_WORDPRESS_NOT_FOUND:
-            return "WordPress document not found";
-        case S64_WORDPRESS_DOCUMENT_REJECTED:
-            return "WordPress rejected document";
-        case S64_WORDPRESS_SLUG_CONFLICT:
-            return "WordPress slug already used";
-        case S64_WORDPRESS_INCOMPATIBLE_DOCUMENT:
-            return "Document exceeds C64 limits";
-        case S64_WORDPRESS_INSECURE_TRANSPORT:
-            return "Plain HTTP not enabled";
-        case S64_WORDPRESS_TLS_UNSUPPORTED:
-            return "C64U TLS unavailable";
-        case S64_WORDPRESS_SERVER_ERROR:
-            return "WordPress server error";
-        case S64_WORDPRESS_RESPONSE_TOO_LARGE:
-            return "WordPress reply too large";
-        case S64_WORDPRESS_PROTOCOL_ERROR:
-        default:
-            return "Unexpected WordPress reply";
-    }
-}
-
 S64WordPressResult s64_wordpress_test_connection(
     S64HttpTransport* http,
     const char* connection_url,

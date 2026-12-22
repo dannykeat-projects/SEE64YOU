@@ -126,35 +126,13 @@ int s64_after(void) { return 0; }
     assert FIT.RESIDENT_BSS_LIMIT == 0x8C00
     assert "src/platform/application_state_wire.c" in FIT.GROUPS["RUNTIME"]
     assert "src/platform/application_state_payload.c" in FIT.GROUPS["PUBLICATION"]
-    assert "src/platform/managed_editor_restore.c" in FIT.GROUPS["MODEL"]
-    assert FIT.BRIDGES["MODEL"] == ("s64_application_state_decode_payload",)
-    assert "s64_application_state_decode_editor" in FIT.BRIDGES["PUBLICATION"]
+    assert FIT.GROUPS["MODEL"] == ("src/editor.c", "src/clipboard.c")
+    assert FIT.BRIDGES["MODEL"] == ("s64_editor_replace_all_batched",)
     assert FIT.GROUP_IDS["PUBLICATION"] == 4
-    assert FIT.GROUPS["PUBLICATION"] == (
-        "src/platform/managed_editor_prepare.c",
-        "src/platform/managed_editor_publish.c",
-        "src/platform/managed_editor_publisher_assets.c",
-        "src/platform/managed_editor_settings.c",
-        "src/platform/managed_editor_publisher_capsule.c",
-        "src/publisher/settings_session_publish.c",
-        "src/publisher/settings_validate.c",
-        "src/platform/dos_file.c",
-        "src/platform/dos_reu.c",
-        "src/platform/module_integrity.c",
-        "src/platform/application_state_editor.c",
-        "src/platform/application_state_build.c",
-        "src/platform/application_state_payload.c",
-    )
-    assert FIT.BRIDGES["PUBLICATION"] == (
-        "s64_transfer_capsule_allocation",
-        "s64_transfer_capsule_checksum",
-        "s64_transfer_capsule_module_valid",
-        "s64_application_state_decode_editor",
-        "s64_managed_editor_state_revoke",
-        "s64_reu_runtime_store_verified",
-        "s64_session_journal_encode",
-        "s64_system_state_set_mode",
-    )
+    for source in ("src/platform/managed_editor_restore.c", "src/editor_format.c",
+                   "src/platform/application_state_editor_decode.c", "src/menu.c"):
+        assert source in FIT.GROUPS["PUBLICATION"]
+    assert "s64_managed_editor_state_revoke" in FIT.BRIDGES["PUBLICATION"]
 
     variables = FIT.make_variables(
         "C64U_SOURCES := src/main.c src/editor.c\n"
@@ -180,7 +158,7 @@ int s64_after(void) { return 0; }
         "MODEL": ["s64_editor_has_selection", "s64_unused"],
         "RUNTIME": ["s64_from_resident", "s64_internal"],
     }, {"_s64_from_resident", "_s64_overlay_runtime_s64_internal"}) == {
-        "MODEL": [], "RUNTIME": ["s64_from_resident"],
+        "MODEL": ["s64_editor_has_selection"], "RUNTIME": ["s64_from_resident"],
     }
 
     with tempfile.TemporaryDirectory() as directory:

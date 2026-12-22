@@ -152,7 +152,7 @@ cc -std=c99 -Wall -Wextra -Werror -ffunction-sections -Wl,--gc-sections \
     client/src/platform/application_state.c client/src/platform/application_state_wire.c \
     client/src/platform/application_state_payload.c client/src/platform/application_state_editor_decode.c \
     client/src/platform/managed_editor_state.c client/src/platform/managed_editor_restore.c \
-    client/src/platform/managed_editor_publish.c client/src/platform/managed_editor_prepare.c client/src/platform/system_state.c client/src/platform/managed_editor_revoke.c client/src/platform/application_state_build.c \
+    client/src/platform/managed_editor_prepare.c client/src/platform/system_state.c client/src/platform/managed_editor_revoke.c client/src/platform/application_state_build.c \
     client/src/platform/application_state_reserve.c \
     client/src/platform/application_state_editor.c client/src/platform/reu_runtime.c \
     client/src/platform/reu_runtime_build.c client/src/platform/reu_runtime_allocate.c client/src/platform/reu_runtime_write.c client/src/platform/session_journal.c \
@@ -390,12 +390,6 @@ echo "== Host managed editor adoption/exit tests =="
 cc -std=c99 -Wall -Wextra -Werror -Iclient/src \
     client/tests/managed_editor_test.c client/src/platform/managed_editor.c \
     -o "$TMP_BIN"
-"$TMP_BIN"
-
-echo "== Host managed editor settings path/fallback tests =="
-cc -std=c99 -Wall -Wextra -Werror -DS64_REU_BUFFER=1 -Iclient/src \
-    client/tests/managed_editor_settings_test.c \
-    client/src/platform/managed_editor_settings.c -o "$TMP_BIN"
 "$TMP_BIN"
 
 echo "== Host managed Publisher adoption/document tests =="
@@ -640,7 +634,6 @@ if command -v cl65 >/dev/null 2>&1 \
         client/src/publisher/settings_bridge.c \
         client/src/publisher/settings_exchange.c client/src/publisher/settings_validate.c \
         client/src/publisher/settings_store.c \
-        client/src/platform/managed_editor_publish.c \
         client/src/platform/application_state_build.c \
         client/src/platform/application_state_editor.c
     do
@@ -658,6 +651,7 @@ if command -v cl65 >/dev/null 2>&1 \
 
     echo "== Editor UI diagnostic build =="
     make -C client ui-probe
+    python3 tools/test_editor_interactions_vice.py --build-only
 
     echo "== Keyboard repeat diagnostic build =="
     make -C client input-repeat-probe

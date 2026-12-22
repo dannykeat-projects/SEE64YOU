@@ -123,7 +123,7 @@ _s64_ui_body_row_fast:
         bpl     @put
 @high:
         and     #$7f
-        cmp     #$7e
+        cmp     #$7f            ; PETSCII $ff (pi) after masking bit 7
         bne     @uppercase
         lda     #$5e
 @uppercase:

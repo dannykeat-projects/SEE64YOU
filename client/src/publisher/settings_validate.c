@@ -3,11 +3,6 @@
 #include <stddef.h>
 #include <string.h>
 
-#define S64_SETTINGS_MAGIC_0 'S'
-#define S64_SETTINGS_MAGIC_1 '6'
-#define S64_SETTINGS_MAGIC_2 '4'
-#define S64_SETTINGS_MAGIC_3 'S'
-
 static uint8_t text_terminated(const char* value, uint16_t capacity)
 {
     uint16_t i;

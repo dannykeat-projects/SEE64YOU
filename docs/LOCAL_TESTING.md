@@ -6,7 +6,7 @@ Read [AGENTS.md](../AGENTS.md) and [todo.md](../todo.md); inspect current branch
 
 Run `sh tools/validate.sh --host-only` for host checks, including PHP compatibility and disposable loopback protocol tests. Run `sh tools/validate.sh` with pinned cc65 and VICE for the independent package, memory and manifest checks, diagnostic builds and emulator tests. Set `S64_VICE_ROM_DIR` to a directory containing compatible `kernal.rom`, `basic.rom` and `chargen.rom`. Check the output for skipped tools.
 
-The separate legacy integration workflow exercises the managed package and authenticated return to Editor. To check that path locally, run `make -C client resume-editor-gate` followed by `sh tools/test_resume_editor_fixture.sh`. It depends on the legacy managed Editor and Publisher overlay layouts.
+Run `python3 tools/test_editor_interactions_vice.py --build-only` to check that the diagnostic fits without VICE or ROMs. Use `--rom-dir LOCAL_ROM_DIRECTORY` instead to check the row painter, clipboard, prompts and editing at full capacity. Add `--sizes 64` for a shorter menu and redraw check.
 
 Shell scripts are checked out with LF endings so Windows/WSL can use these commands directly. Native package/VICE commands below also need no account key. Real standard-server publishing and external-reader acceptance require the dedicated account credential and remain separate gates.
 
@@ -103,7 +103,7 @@ The hardware harness accepts `--startup-timeout SECONDS` (15..1800; default 70) 
 
 Use `--settings-only` for bounded standard key import/persistence acceptance with the public vector credential. It checks secret redaction, explicit consent, save/relaunch, invalid-input preservation and cancelled replacement, then restores the backed-up files and machine baseline. It does not authenticate to a real account or prove publishing/network interoperability.
 
-For the retained legacy Publisher layout, `make -C client publisher-overlay-fit` checks its three overlay slots, exact assets and resident headroom. `python3 tools/test_code_overlay_vice.py --rom-dir LOCAL_ROM_DIRECTORY` exercises generated entries/return bridges. These diagnostic checks do not certify legacy runtime transitions on C64U, and success does not imply the later managed Editor build fits.
+For the retained Publisher compatibility layout, `make -C client publisher-overlay-fit` checks its three overlay slots, exact assets and resident headroom. `python3 tools/test_code_overlay_vice.py --rom-dir LOCAL_ROM_DIRECTORY` exercises generated entries and return bridges with synthetic modules. Neither check certifies runtime transitions on C64U.
 
 Before a LAN fixture test, inspect inbound rules for the exact server executable as well as the listener address/port. An explicit Windows Block rule takes precedence over an Allow rule; a local loopback success does not establish C64U reachability. Do not disable existing firewall or VPN protections as a test shortcut. Arrange a temporary administrator-managed exception scoped to the C64U address, fixture executable and test port, then restore the original policy after testing. A TCP-open timeout before HTTP is a reachability failure, not evidence of a signing or reply-parser defect.
 

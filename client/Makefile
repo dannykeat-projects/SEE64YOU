@@ -2,7 +2,6 @@ TARGET := build/see64you.prg
 C64U_TARGET := build/see64you-c64u.prg
 C64U_CHAIN_TARGET := build/SEE64YOU-C64U.PRG
 C64U_SHORT_CHAIN_TARGET := build/S64EDIT.PRG
-MANAGED_EDITOR_FIT_TARGET := build/managed-editor-fit.prg
 LAUNCHER_TARGET := build/SEE64YOU.PRG
 LAUNCHER_IMAGE := build/see64you-launcher.prg
 MODULE_CACHE_GATE_TARGET := build/module-cache-gate.prg
@@ -57,7 +56,9 @@ UCI_ABSENCE_PROBE_SOURCES := diagnostics/uci_absence_probe.c src/platform/uci.c 
 NETWORK_PROBE_SOURCES := diagnostics/network_probe.c src/platform/uci.c src/platform/network.c src/charset.c
 HTTPS_PROBE_SOURCES := diagnostics/https_probe.c src/platform/uci.c src/platform/http.c src/charset.c
 DIRECT_SITE_PROBE_SOURCES := diagnostics/direct_site_probe.c src/platform/uci.c src/platform/network.c src/charset.c
-DIRECT_AUTH_PROBE_SOURCES := diagnostics/direct_auth_probe.c src/charset.c src/crypto/sha256.c src/platform/uci.c src/platform/network.c src/platform/dos.c src/platform/system_state.c src/platform/system_state_start.c src/platform/turbo.c src/platform/turbo_capture.c src/platform/reu.c src/platform/reu_dma.s src/publisher/direct_key.c src/publisher/direct_auth.c src/publisher/settings_exchange.c src/publisher/settings_validate.c src/publisher/settings_store.c
+SETTINGS_READ_SOURCES := src/publisher/settings_validate.c src/publisher/settings_store.c
+SETTINGS_STORE_SOURCES := src/publisher/settings_exchange.c $(SETTINGS_READ_SOURCES)
+DIRECT_AUTH_PROBE_SOURCES := diagnostics/direct_auth_probe.c src/charset.c src/crypto/sha256.c src/platform/uci.c src/platform/network.c src/platform/dos.c src/platform/system_state.c src/platform/system_state_start.c src/platform/turbo.c src/platform/turbo_capture.c src/platform/reu.c src/platform/reu_dma.s src/publisher/direct_key.c src/publisher/direct_auth.c $(SETTINGS_STORE_SOURCES)
 HMAC_PROBE_SOURCES := diagnostics/hmac_probe.c src/crypto/sha256.c
 SETTINGS_IO_PROBE_SOURCES := diagnostics/settings_io_probe.c src/charset.c src/platform/uci.c src/platform/dos.c src/publisher/settings_exchange.c src/publisher/settings_validate.c src/platform/reu.c src/platform/reu_dma.s
 SETTINGS_EXCHANGE_PROBE_SOURCES := diagnostics/settings_exchange_probe.c src/charset.c src/platform/uci.c src/platform/dos.c src/platform/reu.c src/platform/reu_dma.s src/publisher/settings_store.c
@@ -69,13 +70,13 @@ REU_PROBE_SOURCES := diagnostics/reu_probe.c src/platform/reu.c src/platform/reu
 REU_BUFFER_PROBE_SOURCES := diagnostics/reu_buffer_probe.c src/buffer_reu.c src/platform/reu.c src/platform/reu_dma.s
 REU_EDITOR_PROBE_SOURCES := diagnostics/reu_editor_probe.c src/buffer_reu.c src/history_reu.c src/clipboard.c src/editor.c src/platform/reu.c src/platform/reu_dma.s
 RECOVERY_PROBE_SOURCES := diagnostics/recovery_probe.c src/buffer.c src/document.c src/charset.c src/platform/dos.c src/storage/local.c
-PUBLISHER_SOURCES := src/publisher/main.c src/platform/chain_editor.s src/charset.c src/buffer_reu.c src/document.c src/platform/uci.c src/platform/dos.c src/platform/reu.c src/platform/reu_dma.s src/publisher/destination.c src/publisher/state.c src/publisher/workspace.c src/publisher/handoff.c src/publisher/plaintext.c src/publisher/preview.c src/publisher/settings_bridge.c src/platform/network.c src/crypto/sha256.c src/publisher/direct_key.c src/publisher/direct_key_store.c src/publisher/direct_auth.c src/publisher/standalone_direct.c
+PUBLISHING_COMMON_SOURCES := src/charset.c src/buffer_reu.c src/document.c src/platform/uci.c src/platform/dos.c src/platform/reu.c src/platform/reu_dma.s
+PUBLISHER_SOURCES := src/publisher/main.c src/platform/chain_editor.s $(PUBLISHING_COMMON_SOURCES) src/publisher/destination.c src/publisher/state.c src/publisher/workspace.c src/publisher/handoff.c src/publisher/plaintext.c src/publisher/preview.c src/publisher/settings_bridge.c src/platform/network.c src/crypto/sha256.c src/publisher/direct_key.c src/publisher/direct_key_store.c src/publisher/direct_auth.c src/publisher/standalone_direct.c
 STANDARD_KEY_SOURCES := src/publisher/standard_keyfile.c src/publisher/standard_publish_names.c src/publisher/direct_key.c
 STANDARD_PROTOCOL_SOURCES := src/publisher/standard_transport.c src/publisher/standard_publish.c src/publisher/standard_reply.c src/publisher/standard_request.c src/publisher/direct_auth.c src/crypto/sha256.c
-INDEPENDENT_PUBLISHER_SOURCES := src/publisher/standard_main.c src/publisher/standard_display.c src/publisher/standard_mouse_state.s src/platform/dos_path.c src/charset.c src/buffer_reu.c src/document.c src/platform/uci.c src/platform/dos.c src/platform/reu.c src/platform/reu_dma.s src/platform/network.c src/storage/local.c src/publisher/settings_exchange.c src/publisher/settings_validate.c src/publisher/settings_store.c src/platform/basic_workspace_reset.s src/publisher/standard_publish_names.c src/publisher/direct_key.c $(STANDARD_PROTOCOL_SOURCES) src/platform/dos_dir.c src/publisher/local_picker.c
-INDEPENDENT_SETTINGS_MIGRATION_SOURCES := src/platform/journal_migration.c src/platform/session_journal.c src/platform/dos_file.c src/platform/system_state.c src/platform/system_state_start.c src/platform/turbo.c src/platform/turbo_capture.c
+INDEPENDENT_PUBLISHER_SOURCES := src/publisher/standard_main.c src/publisher/standard_display.c src/publisher/standard_mouse_state.s src/platform/dos_path.c $(PUBLISHING_COMMON_SOURCES) src/platform/network.c src/storage/local.c $(SETTINGS_READ_SOURCES) src/platform/basic_workspace_reset.s src/publisher/standard_publish_names.c src/publisher/direct_key.c $(STANDARD_PROTOCOL_SOURCES) src/platform/dos_dir.c src/publisher/local_picker.c
 INDEPENDENT_EDITOR_SOURCES := $(filter-out src/platform/chain.s src/publisher/editor_handoff.c src/publisher/editor_handoff_record.s,$(C64U_SOURCES))
-SETTINGS_SOURCES := src/publisher/settings_main.c src/charset.c src/buffer_reu.c src/document.c src/platform/uci.c src/platform/dos.c src/platform/reu.c src/platform/reu_dma.s src/platform/chain.s src/publisher/destination.c src/publisher/settings_exchange.c src/publisher/settings_validate.c src/publisher/settings_store.c src/platform/dos_path.c src/publisher/standard_key_store.c $(STANDARD_KEY_SOURCES)
+SETTINGS_SOURCES := src/publisher/settings_main.c $(PUBLISHING_COMMON_SOURCES) src/platform/chain.s src/publisher/destination.c $(SETTINGS_STORE_SOURCES) src/platform/dos_path.c src/publisher/standard_key_store.c $(STANDARD_KEY_SOURCES)
 LAUNCHER_SOURCES := src/platform/module_session.c src/platform/module_session_read.c src/platform/module_session_build.c src/platform/transfer_capsule.c src/platform/transfer_capsule_build.c src/platform/transfer_capsule_write.c src/platform/module_transfer.c src/platform/module_arrival.c src/platform/module_transfer_stub.s src/launcher/main.c src/platform/module_integrity.c src/platform/crc32.c src/platform/module_preload.c src/platform/dos_reu.c src/platform/dos_file.c src/launcher/recovery_runtime.c src/launcher/recovery_flow.c src/platform/preflight.c src/platform/requirements.c src/platform/module_manifest.c src/platform/module_manifest_build.c src/platform/module_manifest_parse.c src/platform/reu_runtime.c src/platform/reu_runtime_build.c src/platform/reu_runtime_allocate.c src/platform/reu_runtime_write.c src/platform/session_lifecycle.c src/platform/session_lifecycle_start.c src/platform/session_recovery.c src/platform/session_journal.c src/platform/session_journal_start.c src/platform/system_state.c src/platform/system_state_start.c src/platform/dos.c src/platform/turbo.c src/platform/turbo_capture.c src/platform/uci.c src/platform/reu.c src/platform/reu_dma.s src/charset.c
 
 CL65 ?= cl65
@@ -90,7 +91,7 @@ $(error STORAGE_ROOT must be an absolute mount path ending in /, for example /Us
 endif
 CFLAGS := -t c64 -Os -I src -DS64_NATIVE_PETSCII=1 -Wl -D,__STACKSIZE__=0x0400 '-DS64_STORAGE_ROOT_DIRECTORY="$(STORAGE_ROOT)"'
 
-.PHONY: all c64u managed-editor-fit launcher publisher settings module-manifest editor-probe ui-probe input-repeat-probe publisher-charset-probe uci-absence-probe platform-preflight-probe network-probe https-probe direct-site-probe direct-auth-probe hmac-probe settings-io-probe settings-exchange-probe settings-save-probe settings-load-probe companion-stream-probe companion-launch-probe companion-loader-target reu-probe reu-buffer-probe reu-editor-probe recovery-probe clean
+.PHONY: all c64u launcher publisher settings module-manifest editor-probe ui-probe input-repeat-probe publisher-charset-probe uci-absence-probe platform-preflight-probe network-probe https-probe direct-site-probe direct-auth-probe hmac-probe settings-io-probe settings-exchange-probe settings-save-probe settings-load-probe companion-stream-probe companion-launch-probe companion-loader-target reu-probe reu-buffer-probe reu-editor-probe recovery-probe clean
 
 all: $(TARGET)
 
@@ -206,17 +207,9 @@ $(C64U_CHAIN_TARGET): $(C64U_TARGET)
 $(C64U_SHORT_CHAIN_TARGET): $(C64U_TARGET)
 	cp $< $@
 
-managed-editor-fit: $(MANAGED_EDITOR_FIT_TARGET)
-
-.PHONY: editor-overlay-fit
-editor-overlay-fit:
-	python3 ../tools/build_editor_overlay_fit.py
-
-# Existing Editor launcher/overlay bootstrap, with independent Publisher action.
-# Publisher and Settings still launch as their own PRGs, never as Editor handoffs.
 .PHONY: independent-editor-overlay-fit
 independent-editor-overlay-fit:
-	python3 ../tools/build_editor_overlay_fit.py --independent-editor
+	python3 ../tools/build_editor_overlay_fit.py
 
 INDEPENDENT_PACKAGE_DIR := build/independent-package/SEE64YOU
 
@@ -241,62 +234,9 @@ independent-package: independent-editor-overlay-fit independent-publisher indepe
 	python3 ../tools/generate_code_asset_manifest.py $(INDEPENDENT_PACKAGE_DIR)/SYSTEM --root $(INDEPENDENT_PACKAGE_DIR)/S64EDIT.PRG --validate $(INDEPENDENT_PACKAGE_DIR)/SYSTEM/S64OVL.MNF
 
 # Reviewable preload package only. Its launcher stops before executable DMA.
-.PHONY: managed-package
-managed-package: editor-overlay-fit publisher-overlay-fit code-assets-fit publisher settings managed-settings
-	python3 ../tools/check_memory_headroom.py build/code-assets-fit.map --label managed-launcher --min-headroom 1024
-	@mkdir -p build/managed-package/SYSTEM
-	$(RM) $(addprefix build/managed-package/,S64MODEL.BIN S64FILE.BIN S64RUN.BIN S64PREP.BIN S64OVL.MNF S64MODULE.MNF S64PCNT.BIN S64PNET.BIN S64PRUN.BIN S64POVL.MNF)
-	cp build/code-assets-fit.prg build/managed-package/SEE64YOU.PRG
-	cp build/editor-overlay-fit/editor-overlay-fit.prg build/managed-package/S64EDIT.PRG
-	cp build/publisher-overlay-fit/publisher-overlay-fit.prg build/managed-package/S64PUB.PRG
-	cp $(MANAGED_SETTINGS_TARGET) build/managed-package/S64CFG.PRG
-	cp build/editor-overlay-fit/S64MODEL.BIN build/editor-overlay-fit/S64FILE.BIN build/editor-overlay-fit/S64RUN.BIN build/editor-overlay-fit/S64PREP.BIN build/editor-overlay-fit/S64OVL.MNF build/managed-package/SYSTEM/
-	cp build/publisher-overlay-fit/S64PCNT.BIN build/publisher-overlay-fit/S64PNET.BIN build/publisher-overlay-fit/S64PRUN.BIN build/publisher-overlay-fit/S64POVL.MNF build/managed-package/SYSTEM/
-	python3 ../tools/generate_code_asset_manifest.py build/managed-package/SYSTEM --root build/managed-package/S64EDIT.PRG --validate build/managed-package/SYSTEM/S64OVL.MNF
-	python3 ../tools/generate_code_asset_manifest.py build/managed-package/SYSTEM --module publisher --root build/managed-package/S64PUB.PRG --validate build/managed-package/SYSTEM/S64POVL.MNF
-	python3 ../tools/generate_module_manifest.py build/managed-package --output build/managed-package/SYSTEM/S64MODULE.MNF
-	python3 ../tools/generate_module_manifest.py build/managed-package --validate build/managed-package/SYSTEM/S64MODULE.MNF
-
-.PHONY: code-assets-fit
-# Asset-preload diagnostic; executable handoff remains disabled.
-code-assets-fit: build/code-assets-fit.prg
-
-build/code-assets-fit.prg: $(LAUNCHER_SOURCES) $(CODE_ASSET_SOURCES) src/launcher/code_assets_runtime.c src/platform/package_version.h
-	@mkdir -p build
-	$(CL65) $(CFLAGS) -DS64_CODE_ASSET_LAUNCHER=1 -m build/code-assets-fit.map -o $@ $(LAUNCHER_SOURCES) $(CODE_ASSET_SOURCES) src/launcher/code_assets_runtime.c
-
-.PHONY: managed-handoff-package
-managed-handoff-package: managed-package build/managed-handoff-launcher.prg
-	python3 ../tools/check_memory_headroom.py build/managed-handoff-launcher.map --label managed-handoff-launcher --min-headroom 1024
-	cp build/managed-handoff-launcher.prg build/managed-package/SEE64YOU.PRG
-
-# Current supported package: verified launcher plus managed Editor/Publisher/Settings
-# destinations. Real-hardware module-cycle acceptance remains separately gated.
-C64U_PACKAGE_FILES := SEE64YOU.PRG S64EDIT.PRG S64PUB.PRG S64CFG.PRG S64MODULE.MNF S64OVL.MNF S64MODEL.BIN S64FILE.BIN S64RUN.BIN S64PREP.BIN S64POVL.MNF S64PCNT.BIN S64PNET.BIN S64PRUN.BIN
-C64U_PACKAGE_DIR := build/c64u-package/SEE64YOU
-.PHONY: c64u-package
-c64u-package: managed-handoff-package
-	rm -rf build/c64u-package
-	@mkdir -p $(C64U_PACKAGE_DIR)
-	cp $(addprefix build/managed-package/,$(C64U_PACKAGE_FILES)) $(C64U_PACKAGE_DIR)/
-	python3 ../tools/generate_module_manifest.py $(C64U_PACKAGE_DIR) --validate $(C64U_PACKAGE_DIR)/S64MODULE.MNF
-	python3 ../tools/generate_code_asset_manifest.py $(C64U_PACKAGE_DIR) --root $(C64U_PACKAGE_DIR)/S64EDIT.PRG --validate $(C64U_PACKAGE_DIR)/S64OVL.MNF
-	python3 ../tools/generate_code_asset_manifest.py $(C64U_PACKAGE_DIR) --module publisher --root $(C64U_PACKAGE_DIR)/S64PUB.PRG --validate $(C64U_PACKAGE_DIR)/S64POVL.MNF
-	python3 ../tools/check_memory_headroom.py build/see64you-publisher.map --label publisher --min-headroom 1024
-	python3 ../tools/check_memory_headroom.py build/see64you-settings.map --label settings --min-headroom 1024
-	python3 ../tools/check_memory_headroom.py build/managed-settings.map --label managed-settings --min-headroom 1024
-
 build/managed-handoff-launcher.prg: $(LAUNCHER_SOURCES) $(CODE_ASSET_SOURCES) src/launcher/code_assets_runtime.c src/platform/package_version.h src/platform/basic_return_capture.s src/platform/basic_return.c src/platform/basic_return_build.c src/launcher/basic_return_runtime.c src/platform/basic_workspace_reset.s
 	@mkdir -p build
 	$(CL65) $(CFLAGS) -DS64_CODE_ASSET_LAUNCHER=1 -DS64_EXECUTABLE_HANDOFF=1 -m build/managed-handoff-launcher.map -o $@ src/platform/basic_return_capture.s $(LAUNCHER_SOURCES) $(CODE_ASSET_SOURCES) src/launcher/code_assets_runtime.c src/platform/basic_return.c src/platform/basic_return_build.c src/launcher/basic_return_runtime.c src/platform/basic_workspace_reset.s
-
-# Diagnostic only; the exact ordinary c64u-package Editor remains the destination.
-.PHONY: resume-editor-gate
-resume-editor-gate: c64u-package
-	python3 ../tools/build_resume_editor_fixture.py --output build/resume-editor-fixture
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -I build/resume-editor-fixture -m build/resume-editor-gate.map -o build/resume-editor-gate.prg src/platform/basic_return_capture.s diagnostics/resume_editor_gate.c diagnostics/resume_editor_fixture.c $(filter-out src/launcher/main.c,$(LAUNCHER_SOURCES)) $(CODE_ASSET_SOURCES) src/launcher/code_assets_runtime.c src/platform/basic_return.c src/platform/basic_return_build.c src/launcher/basic_return_runtime.c src/platform/application_state.c
-	python3 ../tools/check_memory_headroom.py build/resume-editor-gate.map --label resume-editor-gate --min-headroom 1024
-	python3 ../tools/check_prg_extent.py build/resume-editor-gate.prg --label resume-editor-gate --load-address 0x0801 --max-end 0xC7FF
 
 # Deliberate fit gate for the next managed destination; not a product artifact.
 MANAGED_PUBLISHER_RUNTIME_SOURCES := $(filter-out src/platform/code_overlay_bootstrap.c src/platform/module_arrival.c,$(MANAGED_EDITOR_RUNTIME_SOURCES)) src/platform/transfer_capsule_write.c
@@ -309,10 +249,6 @@ managed-publisher-fit: $(PUBLISHER_SOURCES) $(MANAGED_PUBLISHER_RUNTIME_SOURCES)
 	@mkdir -p build
 	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -m build/managed-publisher-fit.map -o build/managed-publisher-fit.prg $(PUBLISHER_SOURCES) $(MANAGED_PUBLISHER_RUNTIME_SOURCES)
 	python3 ../tools/check_memory_headroom.py build/managed-publisher-fit.map --label managed-publisher-fit --min-headroom 1024
-
-$(MANAGED_EDITOR_FIT_TARGET): $(C64U_SOURCES) $(MANAGED_EDITOR_RUNTIME_SOURCES)
-	@mkdir -p build
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -m build/managed-editor-fit.map -o $@ $(C64U_SOURCES) $(MANAGED_EDITOR_RUNTIME_SOURCES)
 
 editor-probe: $(EDITOR_PROBE_TARGET)
 
@@ -417,23 +353,19 @@ settings: $(SETTINGS_TARGET) $(SETTINGS_CHAIN_TARGET)
 .PHONY: independent-settings
 independent-settings: $(INDEPENDENT_SETTINGS_TARGET)
 
-# Fit-only measurement for Settings-owned upgrade service; not a product PRG.
-.PHONY: journal-migration-settings-fit
-journal-migration-settings-fit:
-	@mkdir -p build
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -DS64_INDEPENDENT_SETTINGS=1 -m build/journal-migration-settings-fit.map -o build/journal-migration-settings-fit.prg $(filter-out src/platform/chain.s,$(SETTINGS_SOURCES)) src/platform/basic_workspace_reset.s src/platform/journal_migration.c src/platform/session_journal.c src/platform/dos_file.c
-	python3 ../tools/check_memory_headroom.py build/journal-migration-settings-fit.map --label journal-migration-settings --min-headroom 1024
-
+JOURNAL_MIGRATION_PROBE_SOURCES := diagnostics/journal_migration_probe.c src/platform/journal_migration.c src/platform/session_journal.c src/platform/session_journal_start.c src/platform/dos.c src/platform/dos_file.c src/platform/uci.c src/platform/turbo.c src/platform/turbo_capture.c src/charset.c
 .PHONY: journal-migration-probe
 journal-migration-probe:
 	@mkdir -p build
-	$(CL65) $(CFLAGS) -o build/journal-migration-probe.prg diagnostics/journal_migration_probe.c src/platform/journal_migration.c src/platform/session_journal.c src/platform/session_journal_start.c src/platform/dos.c src/platform/dos_file.c src/platform/uci.c src/platform/turbo.c src/platform/turbo_capture.c src/charset.c
-	$(CL65) $(CFLAGS) -DS64_MIGRATION_PROBE_SEED=0 -o build/journal-migration-check.prg diagnostics/journal_migration_probe.c src/platform/journal_migration.c src/platform/session_journal.c src/platform/session_journal_start.c src/platform/dos.c src/platform/dos_file.c src/platform/uci.c src/platform/turbo.c src/platform/turbo_capture.c src/charset.c
-	$(CL65) $(CFLAGS) -DS64_MIGRATION_PROBE_SEED=0 -DS64_MIGRATION_PROBE_RETIRE=1 -o build/journal-migration-retire.prg diagnostics/journal_migration_probe.c src/platform/journal_migration.c src/platform/session_journal.c src/platform/session_journal_start.c src/platform/dos.c src/platform/dos_file.c src/platform/uci.c src/platform/turbo.c src/platform/turbo_capture.c src/charset.c
+	$(CL65) $(CFLAGS) -o build/journal-migration-probe.prg $(JOURNAL_MIGRATION_PROBE_SOURCES)
+	$(CL65) $(CFLAGS) -DS64_MIGRATION_PROBE_SEED=0 -o build/journal-migration-check.prg $(JOURNAL_MIGRATION_PROBE_SOURCES)
+	$(CL65) $(CFLAGS) -DS64_MIGRATION_PROBE_SEED=0 -DS64_MIGRATION_PROBE_RETIRE=1 -o build/journal-migration-retire.prg $(JOURNAL_MIGRATION_PROBE_SOURCES)
 
-$(INDEPENDENT_SETTINGS_TARGET): $(filter-out src/platform/chain.s,$(SETTINGS_SOURCES)) src/platform/basic_workspace_reset.s $(INDEPENDENT_SETTINGS_MIGRATION_SOURCES)
+# Standalone Settings imports keys without opening documents or chaining programs.
+INDEPENDENT_SETTINGS_SOURCES := $(filter-out src/platform/chain.s src/publisher/destination.c src/buffer_reu.c src/document.c,$(SETTINGS_SOURCES)) src/platform/basic_workspace_reset.s
+$(INDEPENDENT_SETTINGS_TARGET): $(INDEPENDENT_SETTINGS_SOURCES)
 	@mkdir -p build/independent
-	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -DS64_INDEPENDENT_SETTINGS=1 -m build/independent/settings.map -o $@ $(filter-out src/platform/chain.s,$(SETTINGS_SOURCES)) src/platform/basic_workspace_reset.s $(INDEPENDENT_SETTINGS_MIGRATION_SOURCES)
+	$(CL65) $(CFLAGS) -DS64_REU_BUFFER=1 -DS64_INDEPENDENT_SETTINGS=1 -m build/independent/settings.map -o $@ $(INDEPENDENT_SETTINGS_SOURCES)
 	python3 ../tools/check_memory_headroom.py build/independent/settings.map --label independent-settings --min-headroom 1024
 
 $(SETTINGS_TARGET): $(SETTINGS_SOURCES)

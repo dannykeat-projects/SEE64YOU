@@ -202,7 +202,6 @@ if ($HostCc) {
             "client/src/publisher/relay.c",
             "client/src/publisher/wordpress.c",
             "client/src/publisher/wordpress_documents.c",
-        "client/src/platform/managed_editor_publish.c",
         "client/src/platform/application_state_build.c",
         "client/src/platform/application_state_editor.c"
         )
@@ -384,7 +383,6 @@ if ($HostCc) {
             "client/src/platform/application_state_editor_decode.c",
             "client/src/platform/managed_editor_state.c",
             "client/src/platform/managed_editor_restore.c",
-            "client/src/platform/managed_editor_publish.c",
             "client/src/platform/managed_editor_prepare.c",
             "client/src/platform/system_state.c",
             "client/src/platform/managed_editor_revoke.c",
@@ -539,7 +537,6 @@ if ($Cl65) {
         "client/src/publisher/standalone_documents.c",
         "client/src/publisher/wordpress.c",
         "client/src/publisher/wordpress_documents.c",
-        "client/src/platform/managed_editor_publish.c",
         "client/src/platform/application_state_build.c",
         "client/src/platform/application_state_editor.c"
     )
@@ -550,7 +547,7 @@ if ($Cl65) {
             $ObjectName = $BaseName + ".o"
             $ObjectPath = Join-Path $ModuleDir $ObjectName
             $ModuleDefines = @()
-            if ($Source -match "platform/(managed_editor_publish|application_state_build|application_state_editor)\.c$") {
+            if ($Source -match "platform/(application_state_build|application_state_editor)\.c$") {
                 $ModuleDefines = @("-DS64_REU_BUFFER=1")
             }
             & $Cc65Path -t c64 -Oirs -DS64_NATIVE_PETSCII=1 @ModuleDefines -I client/src -o $AssemblyPath $Source

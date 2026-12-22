@@ -322,14 +322,6 @@ static void render_status(const S64Editor* editor)
 
 }
 
-static unsigned int render_line_end(
-    const S64Buffer* buffer,
-    unsigned int position
-)
-{
-    return s64_buffer_find_byte(buffer, position, '\n');
-}
-
 static void remember_wrapped_rows(const S64Editor* editor, unsigned char rows)
 {
     scroll_rows_valid = !partial_char_edit && rows == EDITOR_ROWS;
@@ -483,7 +475,7 @@ static void render_body_horizontal(
             break;
         }
 
-        end = render_line_end(&editor->buffer, line);
+        end = s64_buffer_find_byte(&editor->buffer, line, '\n');
 
         if (cursor >= line && cursor <= end) {
             cursor_offset = cursor - line;

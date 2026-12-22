@@ -57,6 +57,10 @@ Use the [release handover](docs/C64U-RELEASE-HANDOVER.md) for build, package and
 
 - [ ] **Make hardware validation recover cleanly from long runs.** The harness now refreshes FTP before native readback and cleanup. The baseline shipping Save outlasted the 70-second screen wait. Allow longer shipping saves to reach BASIC before cleanup, and integrate the native-DOS method for staging zero-byte recovery fixtures on firmware that refuses the FTP upload.
 - [ ] Track upstream draft changes and validator redistribution licensing. Keep literal source access, supported transport and safe local storage as prerequisites for any download-to-edit proposal.
-- [ ] Verify machine restoration before retiring managed launcher compatibility code. The separate managed integration job depends on `editor-overlay-fit`, which exceeded the MODEL and PUBLICATION limits at `85e640f`.
+- [x] Retire the managed Editor package and resume fixture. Keep independent Editor fit checks and direct tests for restored state and revocation failures.
+- [x] Check that the Editor interaction diagnostic links during package validation and only mark its VICE report complete after redraw checks pass.
+- [x] Remove unused Editor overlay code and unreachable Settings setup and migration branches. Keep journal diagnostics separate and share settings record validation with Publisher.
+- [ ] Verify the smaller SD package on C64 Ultimate before release, including Editor recovery, Publisher file selection, Settings exit and full file and machine restoration.
+- [ ] Verify machine restoration on C64U before retiring any shared launcher compatibility code.
 
 Prior host measurements and firmware-specific receipts are preserved in the [candidate ledger](https://github.com/dannykeat-projects/SEE64YOU/blob/51dde1c/todo.md).

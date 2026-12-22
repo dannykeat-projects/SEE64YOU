@@ -323,7 +323,7 @@ static void insert_after_distant_cursor_move(void) {
 }
 
 int main(void) {
-    static const unsigned int sizes[]={64u,1024u,16384u,60000u,61440u};
+    static const unsigned int sizes[]={@SIZES@};
     unsigned char n,i,group;
     char prompt[64];
     STAGE=0; ACK=0; FAIL=0; VISUAL=0;
@@ -343,6 +343,7 @@ int main(void) {
         }
         checkpoint(10u+n);
         for(group=0;group<S64_MENU_GROUPS;++group) {
+            s64_ui_begin_overlay();
             s64_menu_render(group,0u);
             s64_ui_render(&editor); exact(6);
             if(length==64u) blank_tail(3u);
@@ -421,14 +422,15 @@ int main(void) {
     checkpoint(84u);
     STAGE=0xa5u;
     for(;;) {}
-    return 0;
 }
 '''
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rom-dir", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--rom-dir", type=Path)
+    mode.add_argument("--build-only", action="store_true", help="Check that the diagnostic links without running VICE")
     parser.add_argument("--port", type=int, default=6595)
     parser.add_argument("--sizes", type=int, nargs="+", default=[64,1024,16384,60000,61440])
     args = parser.parse_args()
@@ -437,9 +439,8 @@ def main():
     out = ROOT / "client/build/editor-interactions-vice"
     out.mkdir(parents=True, exist_ok=True)
     source, prg = out / "interactions.c", out / "interactions.prg"
-    source.write_text(HARNESS.replace("{64u,1024u,16384u,60000u,61440u}",
-                                     "{"+",".join(f"{size}u" for size in args.sizes)+"}"))
-    names = ("ui.c", "ui_status.s", "menu.c", "editor.c", "editor_format.c",
+    source.write_text(HARNESS.replace("@SIZES@", ",".join(f"{size}u" for size in args.sizes)))
+    names = ("ui.c", "ui_status.s", "menu.c", "editor.c",
              "buffer_reu.c", "history_reu.c", "clipboard.c", "charset.c", "platform/reu.c",
              "platform/reu_dma.s")
     source_hashes = {name: hashlib.sha256((ROOT / "client/src" / name).read_bytes()).hexdigest()
@@ -458,6 +459,9 @@ def main():
                     "-m", str(out / "interactions.map"),
                     "-o", str(prg), str(source),
                     *copied_sources], check=True)
+    if args.build_only:
+        print(f"Editor interaction diagnostic linked: {prg}")
+        return
     command = ["xvfb-run", "-a", "x64sc", "+sound", "-warp", "-reu", "-reusize", "16384",
                "-autostartprgmode", "1", "-binarymonitor",
                "-binarymonitoraddress", f"ip4://127.0.0.1:{args.port}"]
@@ -471,6 +475,7 @@ def main():
             fixture_sizes=args.sizes,
             source_sha256=source_hashes,
             sha256=hashlib.sha256(prg.read_bytes()).hexdigest(), stages=stages), indent=2)+"\n")
+    save_report()
     with (out / "vice.log").open("w") as log:
         process = subprocess.Popen(command + ["-autostart", str(prg)], stdout=log, stderr=log)
         monitor = None
@@ -547,12 +552,11 @@ def main():
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-    save_report(complete=True)
     visual_failures = [item["stage"] for item in stages if item["blank_tail_failure"]]
-    print(f"{len(stages)} checkpoints: exact REU clipboard/source and prompts passed; "
-          f"visual failure stages={visual_failures}; {out}")
     if visual_failures:
         raise AssertionError(f"Stale menu/Help/tail text at stages {visual_failures}; see report.json")
+    save_report(complete=True)
+    print(f"{len(stages)} checkpoints: exact REU clipboard/source, prompts and redraws passed; {out}")
 
 
 if __name__ == "__main__":

@@ -21,13 +21,9 @@
 #include "platform/code_overlay_bootstrap.h"
 #include "platform/managed_editor.h"
 #include "platform/managed_editor_state.h"
-#include "platform/managed_editor_publisher_assets.h"
-#include "platform/managed_editor_settings.h"
-#include "platform/module_transfer.h"
 #include "platform/basic_return.h"
 #include "platform/package_version.h"
 static S64ModuleRuntime managed_runtime;
-static S64ManagedEditorState managed_application;
 static void managed_entry_failed(uint8_t stage)
 {
     clrscr();
@@ -46,7 +42,7 @@ static S64Editor editor;
 static S64Clipboard clipboard;
 static S64Document document;
 static S64Dos dos;
-#if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
+#ifdef S64_MANAGED_OVERLAY
 static S64Dos journal_dos;
 #endif
 static S64LocalDocument local_document;
@@ -78,9 +74,6 @@ static unsigned char restore_managed_application(void)
     clipboard.length = application->clipboard_length;
     memcpy(find_query, application->search, sizeof(find_query));
     find_query_valid = application->search_valid;
-    managed_application.generation = application->generation;
-    managed_application.source_module = application->source_module;
-    managed_application.document_replaced = application->document_replaced;
 #undef application
     return 1;
 }
@@ -126,77 +119,6 @@ static unsigned char restore_publisher_handoff(void)
 #ifndef S64_INDEPENDENT_EDITOR
 static void launch_publisher(void)
 {
-#ifdef S64_MANAGED_OVERLAY
-    unsigned char prepared;
-
-    managed_application.document_replaced = local_document.document_replaced;
-    prepared = s64_managed_editor_state_prepare_publish(&managed_runtime,
-        &managed_application, &editor, &document, &local_document, &clipboard,
-        find_query, find_query_valid, S64_BASIC_RETURN_WORKSPACE);
-    if (prepared == 2u) managed_entry_failed(5u);
-    if (!prepared) {
-        s64_ui_message("Publish preparation failed");
-        return;
-    }
-
-    s64_ui_message("Preparing Publisher...");
-
-    if (s64_system_state_set_mode(&managed_runtime.system_state,
-            S64_SYSTEM_MODE_IO_SAFE) != S64_SYSTEM_OK) {
-        managed_entry_failed(5u);
-    }
-
-    /* Publisher caches are allocated once per ACTIVE session. Re-entry can
-     * reuse the exact verified namespace; its consumer still rejects stale or
-     * corrupt S64Q authority before any later executable transfer. */
-    if (managed_runtime.reu_control.allocation_count
-            < S64_REU_RUNTIME_MAX_ALLOCATIONS) {
-        if (s64_dos_change_dir(&dos, S64_PACKAGE_ASSETS_DIRECTORY) != S64_DOS_OK
-            || !s64_managed_editor_pub_assets_prepare(
-                &managed_runtime, S64_BASIC_RETURN_WORKSPACE)) {
-            (void)s64_dos_change_dir(&dos, S64_SD_ROOT_DIRECTORY);
-            if (s64_module_runtime_resume_interactive(&managed_runtime)
-                    != S64_SYSTEM_OK) {
-                managed_entry_failed(5u);
-            }
-            s64_ui_message("Publisher assets unavailable");
-            return;
-        }
-        if (s64_dos_change_dir(&dos, S64_SD_ROOT_DIRECTORY) != S64_DOS_OK) {
-            managed_entry_failed(5u);
-        }
-    }
-
-    if (!s64_managed_editor_settings_prepare(
-            &managed_runtime, S64_BASIC_RETURN_WORKSPACE)) {
-        if (s64_module_runtime_resume_interactive(&managed_runtime)
-                != S64_SYSTEM_OK) {
-            managed_entry_failed(5u);
-        }
-        s64_ui_message("Publishing settings unavailable");
-        return;
-    }
-
-    if (!s64_managed_editor_pub_capsule_store(
-            &managed_runtime, S64_BASIC_RETURN_WORKSPACE)) {
-        if (!s64_transfer_capsule_clear(&managed_runtime.reu_control)
-            || s64_module_runtime_resume_interactive(&managed_runtime)
-                != S64_SYSTEM_OK) {
-            managed_entry_failed(5u);
-        }
-        s64_ui_message("Publisher handoff failed");
-        return;
-    }
-
-    if (s64_module_runtime_prepare_transition(&managed_runtime)
-            != S64_SYSTEM_OK) {
-        managed_entry_failed(5u);
-    }
-
-    clrscr();
-    cputs("OPENING PUBLISHER...\r\n");
-    s64_module_transfer_capsule_enter();
-#else
     if (!s64_history_prepare_handoff(&editor.history)) {
         s64_ui_message("Publish handoff failed");
         return;
@@ -209,7 +131,6 @@ static void launch_publisher(void)
     }
 
     s64_chain_publisher();
-#endif
 }
 #endif
 #endif
@@ -680,15 +601,9 @@ int main(void)
     if (!s64_code_overlay_bootstrap(&managed_runtime.reu_control,
             1u, S64_PACKAGE_VERSION, s64_code_overlay_linked_lengths,
             (void*)S64_CODE_OVERLAY_ADDRESS, s64_reu_load)) managed_entry_failed(3u);
-#ifdef S64_INDEPENDENT_EDITOR
     s64_dos_init(&journal_dos, s64_uci_execute, S64_DOS_TARGET_PRIMARY);
     if (s64_dos_change_dir(&journal_dos, S64_PACKAGE_DIRECTORY) != S64_DOS_OK) managed_entry_failed(4u);
     if (!s64_managed_editor_adopt(&managed_runtime, &journal_dos, S64_PACKAGE_VERSION)) managed_entry_failed(4u);
-#else
-    s64_dos_init(&dos, s64_uci_execute, S64_DOS_TARGET_PRIMARY);
-    if (s64_dos_change_dir(&dos, S64_SD_ROOT_DIRECTORY) != S64_DOS_OK) managed_entry_failed(4u);
-    if (!s64_managed_editor_adopt(&managed_runtime, &dos, S64_PACKAGE_VERSION)) managed_entry_failed(4u);
-#endif
     managed_entry = s64_managed_editor_state_prepare(&managed_runtime, S64_BASIC_RETURN_WORKSPACE);
     if (!managed_entry) managed_entry_failed(7u);
     restored_handoff = managed_entry == 2u;
@@ -760,8 +675,7 @@ int main(void)
         }
 #endif
 #ifdef S64_MANAGED_OVERLAY
-        /* Preserve the prepared snapshot only while live state is unchanged.
-         * This also revokes resumed authority before the first user edit. */
+        /* Revoke restored state before the first user edit. */
         if ((managed_runtime.reu_control.state_flags & S64_REU_RUNTIME_STATE_APPLICATION_VALID)
             && !s64_managed_editor_state_cancel(&managed_runtime)) managed_entry_failed(5u);
 #endif

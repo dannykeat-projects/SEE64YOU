@@ -80,7 +80,6 @@ uint8_t s64_reu_runtime_decode(
     const uint8_t wire[S64_REU_RUNTIME_WIRE_SIZE]
 );
 
-uint8_t s64_reu_runtime_store(const S64ReuRuntimeControl* control);
 uint8_t s64_reu_runtime_load(S64ReuRuntimeControl* control);
 uint8_t s64_reu_runtime_store_verified(const S64ReuRuntimeControl* control);
 

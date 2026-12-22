@@ -45,7 +45,7 @@ Launcher/journal operations own DOS `$01`; Editor document/recovery owns `$02`. 
 - Editor has no periodic autosave. Recovery filenames distinguish 8TML (`SEE64YOU.REC`), 8SS (`SEE64YOU.8SS.REC`) and text (`SEE64YOU.TXT.REC`). Multiple snapshots are treated as a conflict, not automatically selected or deleted. A failed read preserves the snapshot. Recovered content is dirty until manually saved.
 - Configuration writes validate the temporary record before replacement and validate final readback. Current delete-then-rename is **not** fully atomic if final rename fails; preserve temporary data and surface errors.
 - The fixed-size two-slot journal records version, sequence and ACTIVE/CLEAN machine-state ownership. Write/readback the alternate slot before superseding valid state. Corrupt/conflicting state must block unsafe changes.
-- Preserve existing root journals/configuration and any verified backups; Settings may require explicit recovery/migration actions when an old root journal blocks safe startup. No silent removal or replacement of user files.
+- Preserve existing root journals, configuration and verified backups. If an old journal blocks startup, stop and retain both slots for recovery. Shipping Settings has no journal migration command.
 
 ## Restore machine state
 

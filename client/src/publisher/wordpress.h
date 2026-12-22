@@ -43,8 +43,6 @@ int s64_wordpress_session_configure(
     const char* application_password
 );
 
-const char* s64_wordpress_result_message(S64WordPressResult result);
-
 /* Shared by WordPress publisher operations; not UI commands. */
 S64WordPressResult s64_wordpress_map_http(S64HttpResult result);
 S64WordPressResult s64_wordpress_validate_transport(

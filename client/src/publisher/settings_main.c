@@ -2,8 +2,6 @@
 #include <string.h>
 #ifdef S64_INDEPENDENT_SETTINGS
 #include <stdlib.h>
-#include "platform/journal_migration.h"
-#include "platform/turbo.h"
 #include "platform/dos_path.h"
 #endif
 
@@ -24,7 +22,6 @@
 #include "platform/module_runtime.h"
 #include "platform/module_transition.h"
 #include "platform/module_transfer.h"
-#include "platform/package_version.h"
 #include "publisher/settings_session.h"
 static S64ModuleRuntime managed_runtime;
 static void managed_entry_failed(uint8_t stage)
@@ -108,10 +105,8 @@ static char key_diag_open[S64_KEY_DIAG_STATUS_CAPACITY];
 static char key_diag_read[S64_KEY_DIAG_STATUS_CAPACITY];
 static char key_diag_close[S64_KEY_DIAG_STATUS_CAPACITY];
 static uint16_t key_diag_bytes;
-#endif
 static uint8_t advanced_view;
-#ifdef S64_INDEPENDENT_SETTINGS
-static uint8_t setup_step;
+#else
 static uint8_t original_background, original_border, original_text;
 static uint8_t original_path_valid;
 static char original_path[256], restored_path[256];
@@ -260,10 +255,6 @@ static void render_basic(void)
     gotoxy(0u, 14u); cputs("4 DISABLE PUBLISHING KEY");
     gotoxy(0u, 17u); cputs("T CHECK READINESS");
     gotoxy(0u, 18u); cputs("A ADVANCED SETTINGS");
-#ifdef S64_INDEPENDENT_SETTINGS
-    gotoxy(0u, 19u); cputs("W FIRST PAGE SETUP");
-    gotoxy(0u, 20u); cputs("M MOVE SESSION FILES INTO FOLDER");
-#endif
     gotoxy(0u, 21u); cputs("S SAVE + RETURN");
     gotoxy(0u, 22u); cputs("RUN/STOP CANCEL + RETURN");
     clear_row(STATUS_ROW);
@@ -297,113 +288,11 @@ static void render_advanced(void)
     gotoxy(0u, 20u); cputs("8 LOAD PROFILE");
     gotoxy(0u, 21u); cputs("9 SAVE PROFILE");
     gotoxy(0u, 22u); cputs("D DIAGNOSTICS");
-#ifdef S64_INDEPENDENT_SETTINGS
-    cputs("  M MOVE SESSION FILES");
-#endif
     gotoxy(0u, 23u); cputs("S SAVE  B BASIC  STOP CANCEL");
     clear_row(STATUS_ROW);
     gotoxy(0u, STATUS_ROW);
     revers(1); cputs(status_text); revers(0);
 }
-#endif
-
-#ifdef S64_INDEPENDENT_SETTINGS
-#ifndef S64_INDEPENDENT_SETTINGS
-static void render_setup(void)
-{
-    clrscr();
-    cprintf("FIRST PAGE SETUP - STEP %u/3\r\n\r\n", setup_step);
-    if (setup_step == 1u) {
-        cputs("Create your site in a web browser.\r\nOpen start.php for the full guide.\r\n\r\nUse the site folder URL, not api.php.\r\n1 ENTER WEBSITE\r\n");
-        print_value(9u, "Website: ", settings.base_url);
-    } else if (setup_step == 2u) {
-        cputs("In a browser use HTTPS pair.php.\r\nCopy key to:\r\n" S64_PACKAGE_DIRECTORY "SEE64KEY.TXT\r\nor type the 64 hex characters here.\r\nKeep the file/key private.\r\nNever enter your site password here.\r\n\r\n1 IMPORT KEY FILE\r\n2 TYPE / REPLACE KEY\r\n");
-        print_value(12u, "Key: ", settings.direct_key[0] ? "configured" : "not set");
-    } else {
-        cputs("Direct publishing uses HTTP.\r\nDocument text is not encrypted.\r\n1 CHANGE HTTP CONSENT\r\n\r\nS SAVE VERIFIED SETTINGS\r\nThen launch SEE64YOU.PRG, write text,\r\nsave FIRST.S64 and exit to BASIC.\r\nLaunch S64PUB.PRG: L FIRST.S64,\r\n2 connect, T page/post, 4 published,\r\n3 publish. Wait for success.\r\nCheck the page/post in your browser.\r\n");
-        print_value(16u, "Plain HTTP: ", settings.allow_insecure_http ? "allowed" : "blocked");
-        cputs("\r\nHTTPS is never downgraded.\r\nUse Advanced for other transports.");
-    }
-    gotoxy(0u, 20u); cputs("M MOVE SESSION FILES INTO FOLDER");
-    gotoxy(0u, 21u); cputs("N NEXT  B BACK  W BASIC SETTINGS");
-    gotoxy(0u, 22u); cputs("STOP CANCEL / SET UP LATER");
-    print_value(STATUS_ROW, "", status_text);
-}
-#endif
-#endif
-
-#ifdef S64_INDEPENDENT_SETTINGS
-typedef struct {
-    S64TurboBackend turbo;
-    S64SystemState system;
-} S64SettingsMigrationRuntime;
-
-#ifndef S64_INDEPENDENT_SETTINGS
-static uint8_t migration_restore(void* context,
-    const S64SystemSnapshot* snapshot)
-{
-    S64SettingsMigrationRuntime* runtime = (S64SettingsMigrationRuntime*)context;
-    return s64_system_state_adopt(&runtime->system, snapshot) == S64_SYSTEM_OK
-        && s64_system_state_restore(&runtime->system) == S64_SYSTEM_OK;
-}
-#endif
-
-#ifndef S64_INDEPENDENT_SETTINGS
-static uint8_t migration_verify(void* context,
-    const S64SystemSnapshot* snapshot)
-{
-    S64SettingsMigrationRuntime* runtime = (S64SettingsMigrationRuntime*)context;
-    return runtime->system.backend.verify(&runtime->turbo, snapshot);
-}
-#endif
-
-#ifndef S64_INDEPENDENT_SETTINGS
-static void migrate_session_files(void)
-{
-    S64SettingsMigrationRuntime runtime;
-    S64SystemBackend system_backend;
-    S64SessionRecoveryBackend recovery_backend;
-    S64SessionJournalResult result;
-    unsigned char key;
-
-    clrscr();
-    cputs("MOVE SESSION FILES INTO SEE64YOU\r\n\r\nClose other SEE64YOU programs first.\r\nInterrupted machine settings will be\r\nrestored and verified before moving.\r\nOriginal root journals are backed up\r\nin the folder before removal.\r\nDocuments/config are not changed.\r\n\r\nCONTINUE? Y/N");
-    key = (unsigned char)cgetc();
-    if (key != 'y' && key != 'Y') {
-        set_status("Session migration cancelled");
-        return;
-    }
-    if (!capabilities.dos_target) {
-        set_status("Migration needs Ultimate DOS");
-        return;
-    }
-    s64_turbo_backend_init_hardware(&runtime.turbo);
-    s64_turbo_backend_bind_adopt(&system_backend);
-    s64_system_state_init(&runtime.system, &system_backend, &runtime.turbo);
-    recovery_backend.restore = migration_restore;
-    recovery_backend.verify = migration_verify;
-    recovery_backend.context = &runtime;
-    clrscr();
-    cputs("Migrating...\r\nChecking/restoring session files.\r\nPlease wait.");
-    result = s64_journal_migration_stage(&dos, &recovery_backend);
-    if (result == S64_SESSION_JOURNAL_OK) {
-        clrscr();
-        cputs("Migrating...\r\nVerifying backups/removing root slots.\r\nPlease wait.");
-        result = s64_journal_migration_retire(&dos);
-    }
-    clrscr();
-    if (result == S64_SESSION_JOURNAL_OK) {
-        cputs("SESSION FILES MOVED AND VERIFIED\r\n\r\nNew sessions use " S64_PACKAGE_DIRECTORY ".\r\nOriginal root backups are retained:\r\nS64OLD0.DAT / S64OLD1.DAT\r\nwhen those original slots existed.");
-        set_status("Session migration complete");
-    } else {
-        cprintf("SESSION MIGRATION STOPPED: %u\r\n\r\n", result);
-        cputs("Keep root/folder journals and backups.\r\nDo not delete or overwrite them.\r\nCheck storage or conflicting sessions,\r\nthen retry M from Settings.\r\nIf it repeats, collect diagnostics.");
-        set_status("Migration stopped; keep files, retry M");
-    }
-    cputs("\r\n\r\nRETURN: BACK TO SETTINGS");
-    while ((unsigned char)cgetc() != CH_ENTER) { }
-}
-#endif
 #endif
 
 static void render(void)
@@ -423,9 +312,7 @@ static uint8_t printable(unsigned char key)
     return s64_charset_native_to_ascii(key, &ascii)
         && ascii >= 0x20u && ascii <= 0x7eu;
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static unsigned char edit_text(
     const char* label,
     char* value,
@@ -481,9 +368,7 @@ static unsigned char edit_text(
         }
     }
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static void edit_site_url(void)
 {
     if (edit_text(
@@ -499,9 +384,7 @@ static void edit_site_url(void)
         set_status("Website updated; S to save");
     }
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static void replace_direct_key(void)
 {
     relay_replacement[0] = '\0';
@@ -603,10 +486,6 @@ static void choose_destination(void)
 
 static uint8_t validate_values(S64SettingsExchange* target)
 {
-#ifndef S64_INDEPENDENT_SETTINGS
-    S64DestinationResult result;
-#endif
-
 #ifdef S64_INDEPENDENT_SETTINGS
     if (target != 0 && (target->destination_type == S64_DESTINATION_STANDARD
         || target->destination_type == S64_DESTINATION_NONE)
@@ -614,6 +493,7 @@ static uint8_t validate_values(S64SettingsExchange* target)
     set_status("Import a standard key file first");
     return 0u;
 #else
+    S64DestinationResult result;
     if (target == 0) return 0u;
     if (target->destination_type == (uint8_t)S64_DESTINATION_NONE) {
         target->base_url[0] = '\0';
@@ -672,9 +552,7 @@ static uint8_t choose_profile_slot(void)
         }
     }
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static void load_profile(void)
 {
     uint8_t slot;
@@ -715,9 +593,7 @@ static void load_profile(void)
         set_status("Profile loaded; S to use");
     }
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static void save_profile(void)
 {
     uint8_t slot;
@@ -746,9 +622,7 @@ static void save_profile(void)
         }
     }
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static uint8_t diag_count_bytes(
     const uint8_t* data,
     uint16_t length,
@@ -760,9 +634,7 @@ static uint8_t diag_count_bytes(
     *count = (uint16_t)(*count + length);
     return 1u;
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static void diag_copy_status(
     char* destination,
     const char* source,
@@ -780,9 +652,7 @@ static void diag_copy_status(
     destination[copy] = '\0';
     if (copy == 0u) strcpy(destination, "(empty)");
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static void diagnose_direct_key_io(void)
 {
     static const char filename[] = S64_DIRECT_KEY_FILENAME;
@@ -851,9 +721,7 @@ static void diagnose_direct_key_io(void)
     (void)s64_uci_execute(&part, 1u, &reply);
     diag_copy_status(key_diag_close, status, reply.status_length);
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static void show_direct_key_diagnostics(void)
 {
     char number[6];
@@ -879,9 +747,7 @@ static void show_direct_key_diagnostics(void)
     cputs("PRESS A KEY TO RETURN");
     cgetc();
 }
-#endif
 
-#ifndef S64_INDEPENDENT_SETTINGS
 static void show_system_diagnostics(void)
 {
     uint16_t banks;
@@ -1070,13 +936,6 @@ static void save_and_return(void)
 #endif
 
     set_status("Saved SEE64YOU/SEE64YOU.CFG");
-#ifdef S64_INDEPENDENT_SETTINGS
-    if (setup_step) {
-        clrscr();
-        cputs("SETTINGS SAVED AND VERIFIED\r\n\r\nLaunch SEE64YOU.PRG to write and save.\r\nThen S64PUB.PRG to connect/publish.\r\nConnection has not been tested yet.\r\n\r\nRETURN: EXIT TO BASIC");
-        while ((unsigned char)cgetc() != CH_ENTER) { }
-    }
-#endif
 #ifdef S64_SETTINGS_SAVE_TRACE
     end_save_trace("SAVE COMPLETE", 0);
 #else
@@ -1246,11 +1105,11 @@ int main(void)
     s64_uci_probe_capabilities(&capabilities);
 #endif
     original_settings = settings;
-    advanced_view = 0u;
     status_text[0] = '\0';
 #ifdef S64_INDEPENDENT_SETTINGS
     if (!original_path_valid) set_status("DOS path not captured; storage blocked");
-    setup_step = 0u;
+#else
+    advanced_view = 0u;
 #endif
     for (;;) {
         render();
@@ -1282,11 +1141,6 @@ int main(void)
             } else if (key == 'a' || key == 'A') {
                 advanced_view = 1u;
                 set_status("Advanced settings");
-#ifdef S64_INDEPENDENT_SETTINGS
-            } else if (key == 'w' || key == 'W') {
-                setup_step = 1u;
-                status_text[0] = '\0';
-#endif
             } else if (key == 's' || key == 'S') {
                 save_and_return();
             } else if (key == CH_STOP) {

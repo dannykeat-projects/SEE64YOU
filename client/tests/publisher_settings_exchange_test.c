@@ -40,7 +40,14 @@ int main(void)
 
     memset(reu_settings, 0, sizeof(reu_settings));
     s64_settings_exchange_init(&settings);
+    require(!memcmp(settings.magic, "S64S", sizeof(settings.magic)) && settings.version == 2u,
+            "default record identity");
     require(s64_settings_exchange_validate(&settings), "default validates");
+    settings.magic[3] = 'X';
+    settings.checksum = s64_settings_exchange_checksum(&settings);
+    require(!s64_settings_exchange_validate(&settings), "wrong identity with valid checksum rejected");
+    require(s64_settings_exchange_prepare(&settings) && s64_settings_exchange_validate(&settings),
+            "prepare restores identity and checksum");
 
     settings.state = S64_SETTINGS_STATE_READY;
     settings.destination_type = (uint8_t)S64_DESTINATION_STANDALONE;

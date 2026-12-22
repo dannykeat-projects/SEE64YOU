@@ -6,10 +6,8 @@
 #include <string.h>
 
 static uint8_t reu[0x40000], payload[0x20000], wire[1024], saved_wire[512];
-static unsigned reads, writes, copies, fail_read;
-static unsigned transaction, fail_stage, control_writes, control_reads, state_writes, state_reads;
-static uint32_t state_address;
-static uint8_t fail_history;
+static unsigned reads, writes, copies, mode_calls;
+static enum { NO_FAILURE, ENTER_IO, RESUME_EDITING, REU_WRITE, REU_READ } failure;
 static S64ModuleRuntime runtime;
 static S64Dos dos;
 static S64Editor editor;
@@ -24,148 +22,16 @@ uint8_t s64_reu_load(uint8_t bank, uint16_t offset, void* out, uint16_t length)
 {
     uint32_t address = ((uint32_t)bank << 16) | offset;
     assert(address + length <= sizeof(reu)); ++reads;
-    if (transaction && bank == S64_REU_RUNTIME_CONTROL_BANK && offset < S64_REU_RUNTIME_WIRE_SIZE) {
-        ++control_reads;
-        if ((fail_stage == 2 && control_writes == 1)
-            || (fail_stage == 7 && control_writes == 2)
-            || (fail_stage == 9 && control_writes >= 2)) return 0;
-    }
-    if (transaction && address >= state_address && address < state_address + 512) {
-        ++state_reads;
-        if (fail_stage == 4 && state_reads == 16) return 0;
-    }
-    if (fail_read) return 0;
+    if (failure == REU_READ) return 0;
     memcpy(out, reu + address, length);
-    if (transaction && ((fail_stage == 5 && state_reads == 16 && address >= state_address && address < state_address + 512)
-        || (fail_stage == 8 && bank == 2 && control_writes == 2))) ((uint8_t*)out)[length - 1] ^= 1;
     return 1;
 }
 uint8_t s64_reu_store(uint8_t bank, uint16_t offset, const void* in, uint16_t length)
 {
     uint32_t address = ((uint32_t)bank << 16) | offset;
     assert(address + length <= sizeof(reu)); ++writes;
-    if (fail_history && bank < 2) return 0;
-    if (transaction && bank == S64_REU_RUNTIME_CONTROL_BANK && offset == 0) {
-        ++control_writes;
-        if ((fail_stage == 1 && control_writes == 1)
-            || (fail_stage == 6 && control_writes == 2)) return 0;
-        if (((const uint8_t*)in)[12] & S64_REU_RUNTIME_STATE_APPLICATION_VALID)
-            assert(state_writes == 1 && state_reads == 16);
-    }
-    if (transaction && address == state_address) {
-        assert(control_writes == 1 && control_reads == 1);
-        assert(!(reu[0x20000 + 12] & S64_REU_RUNTIME_STATE_APPLICATION_VALID));
-        ++state_writes;
-        if (fail_stage == 3) return 0;
-    }
+    if (failure == REU_WRITE) return 0;
     memcpy(reu + address, in, length); return 1;
-}
-static uint8_t publish(S64ManagedEditorState* authority)
-{
-    return s64_managed_editor_state_publish(&runtime, authority, &editor,
-        &document, &local, &clipboard, search, 1, wire);
-}
-static void publication_tests(void)
-{
-    S64ManagedEditorState authority, before;
-    S64ReuRuntimeControl persisted;
-    S64Editor preserved_editor;
-    unsigned failure;
-    uint8_t old[512];
-    runtime.lifecycle.active_record_written = 1;
-    runtime.system_state.captured = 1;
-    runtime.system_state.mode = S64_SYSTEM_MODE_IO_SAFE;
-    state_address = s64_application_state_allocation(&runtime.reu_control)->address;
-    memset(&authority, 0, sizeof(authority));
-    runtime.reu_control.state_flags = 0;
-    assert(s64_reu_runtime_store_verified(&runtime.reu_control));
-    memcpy(payload, reu, sizeof(payload));
-    transaction = 1;
-    assert(publish(&authority));
-    transaction = 0;
-    assert(authority.generation == 1 && authority.source_module == S64_MODULE_EDITOR);
-    assert(control_writes == 2 && control_reads == 2 && state_writes == 1 && state_reads == 16);
-    assert(!memcmp(wire, reu + state_address, S64_APPLICATION_STATE_SIZE));
-    assert(!memcmp(payload, reu, sizeof(payload)));
-    assert(s64_reu_runtime_load(&persisted) && (persisted.state_flags & S64_REU_RUNTIME_STATE_APPLICATION_VALID));
-    assert(s64_managed_editor_state_prepare(&runtime, wire) == 2);
-    decoded = s64_managed_editor_state_decode(&runtime, wire);
-    assert(decoded && decoded->generation == 1 && decoded->source_module == S64_MODULE_EDITOR);
-    assert(!strcmp(decoded->search, search) && !strcmp(decoded->filename, local.filename));
-    assert(!strcmp(decoded->document.title, document.title) && decoded->clipboard_length == clipboard.length);
-    assert(decoded->editor.buffer.cursor == editor.buffer.cursor && !decoded->editor.history.pending_valid);
-    memcpy(old, reu + state_address, sizeof(old));
-    authority.document_replaced = 1;
-    control_writes = control_reads = state_writes = state_reads = 0;
-    transaction = 1; assert(publish(&authority)); transaction = 0;
-    assert(authority.generation == 2 && authority.document_replaced == 1);
-    assert(memcmp(old, reu + state_address, sizeof(old)));
-    assert(s64_managed_editor_state_prepare(&runtime, wire) == 2);
-    decoded = s64_managed_editor_state_decode(&runtime, wire);
-    assert(decoded && decoded->generation == 2 && decoded->document_replaced);
-    assert(s64_managed_editor_state_prepare(&runtime, wire) == 2);
-    assert(s64_managed_editor_state_revoke(&runtime));
-    assert(!s64_managed_editor_state_decode(&runtime, wire));
-
-    /* No producer output before ownership, capture and IO_SAFE prerequisites. */
-    before = authority;
-    writes = 0; runtime.current_module = S64_MODULE_PUBLISHER;
-    assert(!publish(&authority) && !writes); runtime.current_module = S64_MODULE_EDITOR;
-    runtime.lifecycle.active_record_written = 0;
-    assert(!publish(&authority) && !writes); runtime.lifecycle.active_record_written = 1;
-    runtime.lifecycle.clean_record_written = 1;
-    assert(!publish(&authority) && !writes); runtime.lifecycle.clean_record_written = 0;
-    runtime.system_state.mode = S64_SYSTEM_MODE_INTERACTIVE;
-    assert(!publish(&authority) && !writes); runtime.system_state.mode = S64_SYSTEM_MODE_IO_SAFE;
-    authority.generation = 0xffffffffUL;
-    assert(!publish(&authority) && !writes); authority = before;
-    editor.history.pending_valid = 1;
-    assert(!publish(&authority) && !writes); editor.history.pending_valid = 0;
-    memset(search, 'x', sizeof(search));
-    assert(!publish(&authority) && !writes); strcpy(search, "needle");
-    /* Actual dirty-history flush failure must remain retryable. */
-    assert(s64_editor_insert(&editor, 'd'));
-    fail_history = 1; assert(!publish(&authority)); fail_history = 0;
-    assert(authority.generation == before.generation);
-    assert(s64_history_prepare_handoff(&editor.history));
-    memcpy(payload, reu, sizeof(payload));
-
-    preserved_editor = editor;
-    authority.source_module = S64_MODULE_PUBLISHER; before = authority;
-    for (failure = 1; failure <= 9; ++failure) {
-        runtime.reu_control.state_flags = S64_REU_RUNTIME_STATE_APPLICATION_VALID;
-        assert(s64_reu_runtime_store_verified(&runtime.reu_control));
-        memcpy(old, reu + state_address, sizeof(old));
-        control_writes = control_reads = state_writes = state_reads = 0;
-        fail_stage = failure; transaction = 1;
-        assert(!publish(&authority));
-        transaction = 0; fail_stage = 0;
-        assert(authority.generation == before.generation && authority.source_module == before.source_module);
-        assert(!(runtime.reu_control.state_flags & S64_REU_RUNTIME_STATE_APPLICATION_VALID));
-        if (failure <= 2) assert(!state_writes && !memcmp(old, reu + state_address, sizeof(old)));
-        /* Failed initial revocation can retain the original authority; failed
-         * final readback + failed cleanup is explicitly uncertain. Neither
-         * grants a transition. Retrying revoke must persist a verified clear. */
-        if (failure != 1 && failure != 9) {
-            assert(s64_reu_runtime_load(&persisted));
-            assert(!(persisted.state_flags & S64_REU_RUNTIME_STATE_APPLICATION_VALID));
-        }
-        assert(!memcmp(payload, reu, sizeof(payload)) && s64_buffer_length(&editor.buffer) == 4);
-        assert(!memcmp(&preserved_editor, &editor, sizeof(editor)));
-        assert(s64_managed_editor_state_revoke(&runtime));
-        assert(s64_reu_runtime_load(&persisted) && !persisted.state_flags);
-    }
-    /* Invalid encode must leave the revoked authority clear. */
-    document.status = (S64DocumentStatus)0;
-    assert(!publish(&authority)); document.status = S64_DOCUMENT_PUBLISHED;
-    assert(authority.generation == before.generation);
-    assert(s64_reu_runtime_load(&persisted) && !persisted.state_flags);
-    /* Revocation must not touch an already loaded exit snapshot/workspace. */
-    memset(wire, 0x66, sizeof(wire));
-    assert(s64_managed_editor_state_revoke(&runtime));
-    for (failure = 0; failure < sizeof(wire); ++failure) assert(wire[failure] == 0x66);
-    assert(s64_editor_undo(&editor) && s64_editor_redo(&editor));
-    puts("managed editor publication/revocation tests passed");
 }
 uint8_t s64_reu_copy(uint8_t from_bank, uint16_t from, uint8_t to_bank,
     uint16_t to, uint16_t length)
@@ -190,77 +56,45 @@ static void reject_prepare(void)
     no_payload_writes();
 }
 
-static unsigned mode_calls, failed_mode;
 static uint8_t apply_mode(void* context, S64SystemMode mode)
 {
     (void)context;
     assert(mode == S64_SYSTEM_MODE_IO_SAFE || mode == S64_SYSTEM_MODE_INTERACTIVE);
-    return ++mode_calls != failed_mode;
+    ++mode_calls;
+    return failure != (mode == S64_SYSTEM_MODE_IO_SAFE ? ENTER_IO : RESUME_EDITING);
 }
-static uint8_t prepare_publish(S64ManagedEditorState* authority)
+static void cancellation_tests(void)
 {
-    return s64_managed_editor_state_prepare_publish(&runtime, authority,
-        &editor, &document, &local, &clipboard, search, 1, wire);
-}
-static void caller_tests(void)
-{
-    S64ManagedEditorState authority = {0, 0, 0};
     S64ReuRuntimeControl persisted;
-    unsigned failure;
+    unsigned i;
+    runtime.lifecycle.active_record_written = 1;
+    runtime.system_state.captured = 1;
     runtime.system_state.backend.apply_mode = apply_mode;
     runtime.system_state.mode = S64_SYSTEM_MODE_INTERACTIVE;
-    mode_calls = failed_mode = 0;
-    assert(prepare_publish(&authority) == 1);
-    assert(mode_calls == 2 && authority.generation == 1);
-    assert(runtime.system_state.mode == S64_SYSTEM_MODE_INTERACTIVE);
-    assert(s64_reu_runtime_load(&persisted));
-    assert(persisted.state_flags & S64_REU_RUNTIME_STATE_APPLICATION_VALID);
+    memset(wire, 0x66, sizeof(wire));
+    assert(runtime.reu_control.state_flags & S64_REU_RUNTIME_STATE_APPLICATION_VALID);
     assert(s64_managed_editor_state_cancel(&runtime));
+    assert(mode_calls == 2 && runtime.system_state.mode == S64_SYSTEM_MODE_INTERACTIVE);
     assert(s64_reu_runtime_load(&persisted));
     assert(!(persisted.state_flags & S64_REU_RUNTIME_STATE_APPLICATION_VALID));
-    assert(authority.generation == 1);
+    assert(s64_managed_editor_state_cancel(&runtime) && mode_calls == 2);
 
-    /* A dirty history failure may precede producer revocation. The caller
-     * clears even pre-existing authority before returning to live editing. */
-    assert(prepare_publish(&authority) == 1);
-    assert(s64_editor_insert(&editor, 'x'));
-    fail_history = 1;
-    assert(prepare_publish(&authority) == 0);
-    fail_history = 0;
-    assert(authority.generation == 2);
-    assert(s64_reu_runtime_load(&persisted));
-    assert(!(persisted.state_flags & S64_REU_RUNTIME_STATE_APPLICATION_VALID));
-    assert(runtime.system_state.mode == S64_SYSTEM_MODE_INTERACTIVE);
-
-    /* The real transaction failures cannot expose transition authority. */
-    assert(s64_history_prepare_handoff(&editor.history));
-    for (failure = 1; failure <= 9; ++failure) {
-        control_writes = control_reads = state_writes = state_reads = 0;
-        transaction = 1; fail_stage = failure;
-        assert(prepare_publish(&authority) == (failure == 9 ? 2 : 0));
-        transaction = fail_stage = 0;
-        assert(authority.generation == 2);
-        assert(s64_reu_runtime_load(&persisted));
-        assert(!(persisted.state_flags & S64_REU_RUNTIME_STATE_APPLICATION_VALID));
+    for (i = ENTER_IO; i <= REU_READ; ++i) {
+        runtime.reu_control.state_flags |= S64_REU_RUNTIME_STATE_APPLICATION_VALID;
+        assert(s64_reu_runtime_store_verified(&runtime.reu_control));
+        failure = i;
+        assert(!s64_managed_editor_state_cancel(&runtime));
+        assert(runtime.lifecycle.active_record_written && !runtime.lifecycle.clean_record_written);
+        failure = NO_FAILURE;
+        /* A failed clear is uncertain even when the local bit is clear. */
+        assert(s64_system_state_set_mode(&runtime.system_state,
+            S64_SYSTEM_MODE_IO_SAFE) == S64_SYSTEM_OK);
+        assert(s64_managed_editor_state_revoke(&runtime));
+        assert(s64_reu_runtime_load(&persisted) && !persisted.state_flags);
+        assert(s64_system_state_set_mode(&runtime.system_state,
+            S64_SYSTEM_MODE_INTERACTIVE) == S64_SYSTEM_OK);
     }
-    assert(s64_managed_editor_state_revoke(&runtime));
-    assert(s64_system_state_set_mode(&runtime.system_state,
-        S64_SYSTEM_MODE_INTERACTIVE) == S64_SYSTEM_OK);
-    mode_calls = 0; failed_mode = 1;
-    assert(prepare_publish(&authority) == 2 && authority.generation == 2);
-    assert(runtime.lifecycle.active_record_written && !runtime.lifecycle.clean_record_written);
-    mode_calls = 0; failed_mode = 2;
-    assert(prepare_publish(&authority) == 2 && authority.generation == 3);
-    assert(runtime.lifecycle.active_record_written && !runtime.lifecycle.clean_record_written);
-    failed_mode = 0;
-    assert(s64_managed_editor_state_cancel(&runtime));
-    assert(prepare_publish(&authority) == 1);
-    fail_read = reads + 1;
-    assert(!s64_managed_editor_state_cancel(&runtime));
-    fail_read = 0;
-    assert(runtime.lifecycle.active_record_written && !runtime.lifecycle.clean_record_written);
-    /* A failed clear is uncertain; recover through canonical verified revoke. */
-    assert(s64_managed_editor_state_revoke(&runtime));
+    for (i = 0; i < sizeof(wire); ++i) assert(wire[i] == 0x66);
 }
 
 int main(void)
@@ -347,7 +181,7 @@ int main(void)
         assert(!memcmp(prior, wire + 512, sizeof(prior)));
         no_payload_writes();
     }
-    fail_read = 1; reject_prepare(); fail_read = 0;
+    failure = REU_READ; reject_prepare(); failure = NO_FAILURE;
     runtime.reu_control.allocation_count = 0; reject_prepare(); runtime.reu_control = control;
     for (i = 0; i < sizeof(saved_wire); ++i) {
         reu[address + i] ^= 1; reject_prepare(); reu[address + i] ^= 1;
@@ -367,8 +201,6 @@ int main(void)
     assert(s64_clipboard_read(&clipboard, 0, clip, sizeof(clip)) == 4 && !memcmp(clip, "clip", 4));
     assert(s64_editor_undo(&decoded->editor)); assert(!s64_buffer_length(&decoded->editor.buffer));
     assert(s64_editor_redo(&decoded->editor)); assert(s64_buffer_length(&decoded->editor.buffer) == 3);
-    editor = decoded->editor;
-    publication_tests();
-    caller_tests();
+    cancellation_tests();
     puts("managed editor state tests passed"); return 0;
 }

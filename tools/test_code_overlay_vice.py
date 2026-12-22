@@ -192,16 +192,22 @@ def build() -> Path:
     cfg.write_text((CLIENT / "cfg/editor-overlay-fit.cfg").read_text().replace(
         "build/editor-overlay-fit/", "build/code-overlay-probe/"))
     wrappers = OUT / "wrappers.s"
+    # The synthetic modules above define their own call graph.
+    runtime_targets = (
+        "s64_transfer_capsule_allocation", "s64_transfer_capsule_checksum",
+        "s64_transfer_capsule_module_valid", "s64_managed_editor_state_revoke",
+        "s64_reu_runtime_store_verified", "s64_session_journal_encode",
+        "s64_system_state_set_mode",
+    )
     wrappers.write_text(fit.assembler_wrappers({
         "MODEL": ["s64_probe_model", "s64_probe_resume", "s64_application_state_decode_editor"],
-        "FILE": ["s64_probe_file", *fit.BRIDGES["MODEL"], "s64_application_state_payload_valid"],
-        "RUNTIME": ["s64_probe_runtime", "s64_transfer_capsule_allocation", "s64_transfer_capsule_checksum", "s64_transfer_capsule_module_valid", "s64_managed_editor_state_revoke", "s64_reu_runtime_store_verified", "s64_session_journal_encode", "s64_system_state_set_mode"],
+        "FILE": ["s64_probe_file", "s64_application_state_decode_payload", "s64_application_state_payload_valid"],
+        "RUNTIME": ["s64_probe_runtime", *runtime_targets],
         "PUBLICATION": ["s64_probe_publication"],
     }, bridges={
-        **fit.BRIDGES,
-        # Keep the synthetic FILE caller even without a shipping FILE bridge.
+        "MODEL": ("s64_application_state_decode_payload",),
         "FILE": ("s64_probe_model", "s64_application_state_decode_editor"),
-        "PUBLICATION": (*fit.BRIDGES["PUBLICATION"], "s64_application_state_payload_valid"),
+        "PUBLICATION": (*runtime_targets, "s64_application_state_payload_valid"),
     }))
     sources = []
     for name, content in (("model", MODEL), ("file", FILE), ("runtime", RUNTIME), ("publication", PUBLICATION), ("main", MAIN)):
