@@ -122,27 +122,26 @@ static unsigned int ref_next_row(unsigned int start)
 static void simulate_render_cache(void)
 {
     unsigned int position = editor.view_start;
-    unsigned int starts_cache[REF_ROWS];
+    unsigned int length = ref_length();
+    unsigned char resume_row;
     unsigned char rows = 0u;
     unsigned char i;
 
     for (i = 0u; i < REF_ROWS; ++i) {
-        starts_cache[i] = position;
-        if (position >= ref_length()) break;
+        s64_wrap_rows[i] = position;
+        if (position >= length) break;
         position = ref_next_row(position);
         ++rows;
     }
-    /* The production renderer stops at `position >= length && found`; when the
-     * cursor is visible the viewport may end early. Conservatively require a
-     * complete 23-row viewport for the cache, like rows == EDITOR_ROWS. */
-    if (rows == REF_ROWS) {
-        memcpy(s64_wrap_rows, starts_cache, sizeof(starts_cache));
-        s64_wrap_cache_length = ref_length();
-        s64_wrap_cache_owner = &editor;
-    } else {
-        s64_wrap_cache_owner = 0;
-        s64_wrap_cache_length = ref_length();
+    /* Mirror ui.c remember_wrapped_rows: choose the latest rendered row
+     * whose lookahead ends before the document end. Row 0 means no reuse. */
+    resume_row = rows;
+    while (resume_row > 0u) {
+        --resume_row;
+        if (s64_wrap_rows[resume_row] + REF_COLUMNS < length) break;
     }
+    s64_wrap_resume_row = resume_row;
+    s64_wrap_cache_owner = resume_row != 0u ? &editor : 0;
 }
 
 /* Returns the display row holding the cursor, or -1 when not visible.

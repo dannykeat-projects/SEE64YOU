@@ -11,7 +11,7 @@
 #define VIEW_ROWS S64_WRAP_ROWS
 
 unsigned int s64_wrap_rows[S64_WRAP_ROWS];
-unsigned int s64_wrap_cache_length;
+unsigned char s64_wrap_resume_row;
 const S64Editor* s64_wrap_cache_owner;
 #define POSITION_INVALID (S64_BUFFER_CAPACITY + 1u)
 
@@ -198,11 +198,10 @@ void s64_editor_internal_restore_history_state(
 #endif
 static unsigned char reuse_wrapped_prefix(S64Editor* editor, unsigned int* starts)
 {
-    if (s64_wrap_cache_owner != editor || s64_wrap_rows[0] != editor->view_start
-        || s64_wrap_rows[S64_WRAP_RESUME_ROW] + VIEW_COLUMNS >= s64_wrap_cache_length) return 0u;
-    memcpy(starts, s64_wrap_rows, (S64_WRAP_RESUME_ROW + 1u) * sizeof(starts[0]));
+    if (s64_wrap_cache_owner != editor || s64_wrap_rows[0] != editor->view_start) return 0u;
+    memcpy(starts, s64_wrap_rows, (s64_wrap_resume_row + 1u) * sizeof(starts[0]));
     editor->local_edit = S64_EDIT_REDRAW_CACHED_TAIL;
-    return S64_WRAP_RESUME_ROW;
+    return s64_wrap_resume_row;
 }
 #if defined(S64_MANAGED_OVERLAY) && defined(S64_INDEPENDENT_EDITOR)
 #pragma code-name (pop)

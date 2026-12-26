@@ -6,12 +6,11 @@
 #define S64_WRAP_COLUMNS 40u
 #define S64_WRAP_ROWS 23u
 #define S64_WRAP_ANCHOR 19u
-#define S64_WRAP_RESUME_ROW 13u
 
 /* The renderer records the last complete viewport. Append can reuse rows
  * whose lookahead ended before the oldest newly appended byte. */
 extern unsigned int s64_wrap_rows[S64_WRAP_ROWS];
-extern unsigned int s64_wrap_cache_length;
+extern unsigned char s64_wrap_resume_row;
 extern const S64Editor* s64_wrap_cache_owner;
 void s64_wrap_shift_rows(void);
 
