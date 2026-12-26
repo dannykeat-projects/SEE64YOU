@@ -338,6 +338,15 @@ static void syntax_append_space(void) {
         require(fast==(n==0u),97);
         if (!fast) s64_ui_render(&editor);
         require((*(volatile unsigned char*)0xd828u&15u)==colours[n],98);
+        require(s64_editor_insert(&editor,'x'),100);
+        require(s64_ui_render_append(&editor,'x'),101);
+        require((*(volatile unsigned char*)(0xd828u+strlen(prefixes[n])+1u)&15u)
+            ==(n==1u?COLOR_CYAN:COLOR_WHITE),102);
+        require(s64_editor_newline(&editor),103);
+        require(s64_ui_render_append(&editor,'\n'),104);
+        require(s64_editor_insert(&editor,'y'),105);
+        require(s64_ui_render_append(&editor,'y'),106);
+        require((*(volatile unsigned char*)0xd850u&15u)==COLOR_WHITE,107);
         memcpy(screen_before,(const void*)0x0400u,sizeof(screen_before));
         s64_ui_render(&editor);
         require(!memcmp(screen_before,(const void*)0x0400u,sizeof(screen_before)),99);

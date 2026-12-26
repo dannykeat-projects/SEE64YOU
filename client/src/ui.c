@@ -630,6 +630,7 @@ void s64_ui_render_edit(const S64Editor* editor)
 unsigned char s64_ui_render_append(const S64Editor* editor, unsigned char value)
 {
     unsigned int cursor_offset;
+    unsigned int cyan_offset = 0u;
     unsigned char previous_cell;
 
     if (!cursor_position_valid || status_message) return 0u;
@@ -643,7 +644,8 @@ unsigned char s64_ui_render_append(const S64Editor* editor, unsigned char value)
         cursor_offset = (unsigned int)cursor_row * SCREEN_COLUMNS + cursor_col;
         if (value == '*') return 0u;
         if (cursor_col != 0u) {
-            if ((COLOUR_RAM[cursor_offset - 1u] & 15u) == COLOR_CYAN) return 0u;
+            if ((COLOUR_RAM[cursor_offset - 1u] & 15u) == COLOR_CYAN)
+                cyan_offset = cursor_offset;
             if (value == ' ' && cursor_col <= 6u) {
                 previous_cell = SCREEN_RAM[cursor_offset - 1u] & 0x7fu;
                 if (previous_cell == '#' || previous_cell == '-') return 0u;
@@ -656,6 +658,7 @@ unsigned char s64_ui_render_append(const S64Editor* editor, unsigned char value)
         revers(0);
         gotoxy(cursor_col, cursor_row);
         cputc(value);
+        if (cyan_offset) COLOUR_RAM[cyan_offset] = COLOR_CYAN;
     }
 
     if (value == '\n' || ++cursor_col == SCREEN_COLUMNS) {
