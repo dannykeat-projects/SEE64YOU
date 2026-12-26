@@ -235,11 +235,13 @@ int main(void)
 
 #ifdef S64_REU_BUFFER
     /* Fail each transfer of a known-good source, including validation header
-     * rescans and the streaming pass after validation has already succeeded. */
+     * rescans and the streaming pass after validation has already succeeded.
+     * Leave a partial block at the end of both passes. */
+    const unsigned int fault_length = 2049u;
     length = fixture("---\n8tml: 1\n---\n");
     s64_document_wire_reader_init(&reader, &document);
     require(s64_document_wire_reader_write(input, length, &reader), "read fault header");
-    for (i = length; i < 512u; ++i) require(s64_buffer_insert(&body, 'x'), "read fault body");
+    for (i = length; i < fault_length; ++i) require(s64_buffer_insert(&body, 'x'), "read fault body");
     s64_buffer_find_byte(&body, 0u, 0u); /* Invalidate the character window. */
     load_calls = 0u;
     save();
@@ -248,14 +250,16 @@ int main(void)
     for (i = 1u; i <= split; ++i) {
         /* Reinitializing a descriptor deliberately resets the failed document. */
         s64_buffer_init(&body);
-        body.gap_start = body.cursor = 512u;
+        body.gap_start = body.cursor = fault_length;
         s64_buffer_find_byte(&body, 0u, 0u);
         load_calls = 0u; fail_load = i;
         output_length = sink_calls = 0u;
         require(s64_document_write_wire(&document, collect, 0) != S64_DOCUMENT_OK,
             "every injected REU read failure rejects serialization");
         require(s64_buffer_read_error(&body), "serialization retains REU fault");
-        require(output_length < 512u, "failed source never completes output");
+        if (i == 5u) /* Last partial block of the 512-byte preflight. */
+            require(!sink_calls && !output_length, "preflight failure reaches no sink");
+        require(output_length < fault_length, "failed source never completes output");
         fail_load = 0u;
         require(s64_document_write_wire(&document, collect, 0) != S64_DOCUMENT_OK,
             "successful transport retry cannot authorize a faulted document");

@@ -601,7 +601,8 @@ static uint8_t read_wire_chunk(const S64Buffer* body, unsigned int offset,
     return s64_charset_source_to_ascii(bytes, (uint8_t)count);
 }
 
-static uint8_t source_valid(const S64Document* document)
+static uint8_t source_valid(const S64Document* document, uint8_t* scratch,
+    unsigned int scratch_capacity)
 {
     const S64Buffer* body = document->body;
     unsigned int length = s64_buffer_length(body);
@@ -616,8 +617,8 @@ static uint8_t source_valid(const S64Document* document)
 
     for (position = 0u; position < length; position += count) {
         count = length - position;
-        if (count > sizeof(wire_chunk)) count = sizeof(wire_chunk);
-        if (!read_wire_chunk(body, position, wire_chunk, count)) return 0u;
+        if (count > scratch_capacity) count = scratch_capacity;
+        if (!read_wire_chunk(body, position, scratch, count)) return 0u;
     }
     if (s64_buffer_read_error(body)) return 0u;
     if (document->kind == S64_DOCUMENT_KIND_8SS
@@ -735,7 +736,8 @@ S64DocumentResult s64_document_wire_reader_finish(S64DocumentWireReader* reader)
 {
     if (reader == 0 || reader->document == 0 || reader->document->body == 0)
         return S64_DOCUMENT_INVALID_ARGUMENT;
-    if (reader->result == S64_DOCUMENT_OK && !source_valid(reader->document))
+    if (reader->result == S64_DOCUMENT_OK
+        && !source_valid(reader->document, wire_chunk, sizeof(wire_chunk)))
         reader->result = S64_DOCUMENT_INVALID_METADATA;
     if (reader->result != S64_DOCUMENT_OK) s64_buffer_init(reader->document->body);
     (void)s64_buffer_move_cursor(reader->document->body, 0u);
@@ -745,7 +747,8 @@ S64DocumentResult s64_document_wire_reader_finish(S64DocumentWireReader* reader)
 #ifndef S64_STORAGE_READ_ONLY
 S64DocumentResult s64_document_check_source(const S64Document* document)
 {
-    return source_valid(document) ? S64_DOCUMENT_OK : S64_DOCUMENT_INVALID_METADATA;
+    return source_valid(document, wire_chunk, sizeof(wire_chunk))
+        ? S64_DOCUMENT_OK : S64_DOCUMENT_INVALID_METADATA;
 }
 #endif
 
@@ -757,7 +760,8 @@ S64DocumentResult s64_document_write_wire(
     uint16_t chunk;
     if (document == 0 || document->body == 0 || sink == 0)
         return S64_DOCUMENT_INVALID_ARGUMENT;
-    if (!source_valid(document)) return S64_DOCUMENT_INVALID_METADATA;
+    if (!source_valid(document, write_chunk, WRITE_CHUNK_SIZE))
+        return S64_DOCUMENT_INVALID_METADATA;
     length = s64_buffer_length(document->body);
     while (offset < length) {
         chunk = length - offset > WRITE_CHUNK_SIZE
