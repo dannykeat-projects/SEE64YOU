@@ -6,10 +6,9 @@
 
         .export _s64_ui_status_line_fast
         .export _s64_ui_status_column_fast
-        .export _s64_ui_status_dirty_fast, _s64_wrap_shift_rows
+        .export _s64_ui_status_dirty_fast
         .export _s64_ui_body_row_fast
         .export _s64_ui_next_bold
-        .import _s64_wrap_rows
         .import popa, popax
 
         .importzp ptr1, ptr2
@@ -90,17 +89,6 @@ _s64_ui_status_dirty_fast:
         sta     STATUS_DIRTY+2
         lda     #$C4            ; reverse D (screen code 4)
         sta     STATUS_DIRTY+3
-        rts
-
-; Scroll retained starts left by one entry, through new row 19.
-_s64_wrap_shift_rows:
-        ldx     #0
-@next:
-        lda     _s64_wrap_rows+2,x
-        sta     _s64_wrap_rows,x
-        inx
-        cpx     #38
-        bne     @next
         rts
 
 ; Draw 40 unselected body cells at the row already selected by gotoxy.

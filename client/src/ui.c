@@ -11,9 +11,6 @@
 #define STATUS_ROW 24u
 #define SCREEN_RAM ((volatile unsigned char*)0x0400u)
 #define COLOUR_RAM ((volatile unsigned char*)0xd800u)
-#define WRAP_SCROLL_DESTINATION_OFFSET SCREEN_COLUMNS
-#define WRAP_SCROLL_SOURCE_OFFSET (2u * SCREEN_COLUMNS)
-#define WRAP_SCROLL_BYTES ((S64_WRAP_ANCHOR - 1u) * SCREEN_COLUMNS)
 
 
 void __fastcall__ s64_ui_status_line_fast(unsigned int value);
@@ -369,27 +366,28 @@ static void render_body_wrapped(
     unsigned char rendered_rows = 0u;
 
     has_selection = render_selection_bounds(editor, &selection_start, &selection_end);
-#ifdef __CC65__
-    scroll_requested = scroll_requested && editor->view_start == s64_wrap_rows[1];
-    if (scroll_requested) {
-        /* Rows above the tail read at most one cell past their right edge.
-         * The append is beyond that lookahead, so shift only intact rows. */
-        memmove((void*)(SCREEN_RAM + WRAP_SCROLL_DESTINATION_OFFSET),
-            (const void*)(SCREEN_RAM + WRAP_SCROLL_SOURCE_OFFSET),
-            WRAP_SCROLL_BYTES);
-        if (paint_syntax) {
-            memmove((void*)(COLOUR_RAM + WRAP_SCROLL_DESTINATION_OFFSET),
-                (const void*)(COLOUR_RAM + WRAP_SCROLL_SOURCE_OFFSET),
-                WRAP_SCROLL_BYTES);
-        }
-        s64_wrap_shift_rows();
-    }
-#else
+#ifndef __CC65__
     scroll_requested = 0u;
+#else
+    scroll_requested = scroll_requested && editor->view_start == s64_wrap_rows[1];
 #endif
     row = EDITOR_FIRST_ROW;
     if (scroll_requested) {
-        rendered_rows = S64_WRAP_ANCHOR - 1u;
+        rendered_rows = s64_wrap_resume_row - 1u;
+#ifdef __CC65__
+        /* Rows above the tail read at most one cell past their right edge.
+         * The append is beyond that lookahead, so shift only intact rows. */
+        memmove((void*)(SCREEN_RAM + SCREEN_COLUMNS),
+            (const void*)(SCREEN_RAM + 2u * SCREEN_COLUMNS),
+            (unsigned int)rendered_rows * SCREEN_COLUMNS);
+        if (paint_syntax) {
+            memmove((void*)(COLOUR_RAM + SCREEN_COLUMNS),
+                (const void*)(COLOUR_RAM + 2u * SCREEN_COLUMNS),
+                (unsigned int)rendered_rows * SCREEN_COLUMNS);
+        }
+        memmove(s64_wrap_rows, s64_wrap_rows + 1,
+            s64_wrap_resume_row * sizeof(s64_wrap_rows[0]));
+#endif
         position = s64_wrap_rows[rendered_rows];
         row += rendered_rows;
     } else if (partial_char_edit == S64_EDIT_REDRAW_CACHED_TAIL) {
@@ -595,12 +593,13 @@ void s64_ui_render(const S64Editor* editor)
 {
     unsigned char next_cursor_col = 0u;
     unsigned char next_cursor_row = EDITOR_FIRST_ROW;
+    unsigned char saved_partial_char_edit = partial_char_edit;
 
     hide_editor_cursor();
     render_header();
     paint_syntax = s64_ui_syntax_colours && current_kind == S64_DOCUMENT_KIND_8TML;
     render_body(editor, &next_cursor_col, &next_cursor_row);
-    if (partial_char_edit && !status_message && editor->dirty) {
+    if ((saved_partial_char_edit || scroll_requested) && !status_message && editor->dirty) {
         render_position(editor);
         s64_ui_status_dirty_fast();
     } else {
@@ -634,7 +633,7 @@ unsigned char s64_ui_render_append(const S64Editor* editor, unsigned char value)
     if (editor->view_start != rendered_view_start) {
         scroll_requested = editor->word_wrap && rendered_word_wrap && scroll_rows_valid
             && !rendered_selection
-            && s64_buffer_cursor(&editor->buffer) > s64_wrap_rows[S64_WRAP_ANCHOR] + SCREEN_COLUMNS + 1u;
+            && s64_wrap_cache_owner == editor && s64_wrap_resume_row > 1u;
         return 0u;
     }
     if (paint_syntax && (value == '*' || (value == ' ' && cursor_col <= 6u)
