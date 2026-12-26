@@ -629,6 +629,9 @@ void s64_ui_render_edit(const S64Editor* editor)
 #endif
 unsigned char s64_ui_render_append(const S64Editor* editor, unsigned char value)
 {
+    unsigned int cursor_offset;
+    unsigned char previous_cell;
+
     if (!cursor_position_valid || status_message) return 0u;
     if (editor->view_start != rendered_view_start) {
         scroll_requested = editor->word_wrap && rendered_word_wrap && scroll_rows_valid
@@ -636,10 +639,17 @@ unsigned char s64_ui_render_append(const S64Editor* editor, unsigned char value)
             && s64_wrap_cache_owner == editor && s64_wrap_resume_row > 1u;
         return 0u;
     }
-    if (paint_syntax && (value == '*' || (value == ' ' && cursor_col <= 6u)
-        || (cursor_col != 0u
-            && (COLOUR_RAM[(unsigned int)cursor_row * SCREEN_COLUMNS + cursor_col - 1u] & 15u)
-                == COLOR_CYAN))) return 0u;
+    if (paint_syntax) {
+        cursor_offset = (unsigned int)cursor_row * SCREEN_COLUMNS + cursor_col;
+        if (value == '*') return 0u;
+        if (cursor_col != 0u) {
+            if ((COLOUR_RAM[cursor_offset - 1u] & 15u) == COLOR_CYAN) return 0u;
+            if (value == ' ' && cursor_col <= 6u) {
+                previous_cell = SCREEN_RAM[cursor_offset - 1u] & 0x7fu;
+                if (previous_cell == '#' || previous_cell == '-') return 0u;
+            }
+        }
+    }
 
     hide_editor_cursor();
     if (value != '\n') {

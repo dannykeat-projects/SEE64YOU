@@ -323,6 +323,28 @@ static void insert_after_distant_cursor_move(void) {
     checkpoint(93u);
 }
 
+static void syntax_append_space(void) {
+    static const char* prefixes[]={"a","##","-"};
+    static const unsigned char colours[]={COLOR_WHITE,COLOR_CYAN,COLOR_GREEN};
+    unsigned char n,fast;
+    s64_ui_syntax_colours=1u;
+    for (n=0; n<3u; ++n) {
+        s64_editor_init(&editor);
+        require(s64_buffer_append(&editor.buffer,(const unsigned char*)prefixes[n],strlen(prefixes[n])),95);
+        s64_editor_document_loaded(&editor);
+        s64_ui_render(&editor);
+        require(s64_editor_insert(&editor,' '),96);
+        fast=s64_ui_render_append(&editor,' ');
+        require(fast==(n==0u),97);
+        if (!fast) s64_ui_render(&editor);
+        require((*(volatile unsigned char*)0xd828u&15u)==colours[n],98);
+        memcpy(screen_before,(const void*)0x0400u,sizeof(screen_before));
+        s64_ui_render(&editor);
+        require(!memcmp(screen_before,(const void*)0x0400u,sizeof(screen_before)),99);
+    }
+    s64_ui_syntax_colours=0u;
+}
+
 int main(void) {
     static const unsigned int sizes[]={@SIZES@};
     unsigned char n,i,group;
@@ -336,6 +358,7 @@ int main(void) {
     wrapped_paragraph_edits();
     sustained_typing();
     insert_after_distant_cursor_move();
+    syntax_append_space();
     for(n=0;n<sizeof(sizes)/sizeof(sizes[0]);++n) {
         fixture(sizes[n]);
         for(i=0;i<3u;++i) {
