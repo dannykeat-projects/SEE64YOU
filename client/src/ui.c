@@ -284,6 +284,12 @@ static void render_status_text(const char* text)
     revers(0);
 }
 
+static void render_position(const S64Editor* editor)
+{
+    s64_ui_status_line_fast(editor->line);
+    s64_ui_status_column_fast(editor->column);
+}
+
 static void render_status(const S64Editor* editor)
 {
     memcpy(
@@ -317,9 +323,7 @@ static void render_status(const S64Editor* editor)
 
     render_status_text((const char*)row_chars);
     status_message = 0u;
-    s64_ui_status_line_fast(editor->line);
-    s64_ui_status_column_fast(editor->column);
-
+    render_position(editor);
 }
 
 static void remember_wrapped_rows(const S64Editor* editor, unsigned char rows)
@@ -583,7 +587,12 @@ void s64_ui_render(const S64Editor* editor)
     render_header();
     paint_syntax = s64_ui_syntax_colours && current_kind == S64_DOCUMENT_KIND_8TML;
     render_body(editor, &next_cursor_col, &next_cursor_row);
-    render_status(editor);
+    if (partial_char_edit && !status_message && editor->dirty) {
+        render_position(editor);
+        s64_ui_status_dirty_fast();
+    } else {
+        render_status(editor);
+    }
     cursor_position_valid = 1u;
     rendered_view_start = editor->view_start;
     rendered_view_column = editor->view_column;
@@ -664,8 +673,7 @@ void s64_ui_render_cursor(const S64Editor* editor)
     if (status_message) {
         render_status(editor);
     } else {
-        s64_ui_status_line_fast(editor->line);
-        s64_ui_status_column_fast(editor->column);
+        render_position(editor);
     }
     show_editor_cursor(col, row);
 }

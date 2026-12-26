@@ -237,6 +237,16 @@ static unsigned char advance_wrapped_view(
     return 1u;
 }
 
+static void record_content_edit(S64Editor* editor)
+{
+    editor->local_edit = 0u;
+    editor->dirty = 1u;
+    editor->selection_anchor = s64_buffer_cursor(&editor->buffer);
+    editor->selection_valid = 0u;
+    editor->mark_mode = 0u;
+    s64_editor_internal_reset_preferred_column(editor);
+}
+
 static void finish_edit(S64Editor* editor, unsigned char same_line)
 {
     unsigned int line = editor->line;
@@ -248,12 +258,7 @@ static void finish_edit(S64Editor* editor, unsigned char same_line)
     unsigned char width, count, complete;
 
     s64_wrap_cache_owner = 0;
-    editor->local_edit = 0u;
-    editor->dirty = 1u;
-    editor->selection_anchor = s64_buffer_cursor(&editor->buffer);
-    editor->selection_valid = 0u;
-    editor->mark_mode = 0u;
-    s64_editor_internal_reset_preferred_column(editor);
+    record_content_edit(editor);
     s64_editor_recalculate_position(editor);
 
     if (same_line && editor->word_wrap && line == editor->line
@@ -298,12 +303,7 @@ static void finish_appended_value(S64Editor* editor, unsigned char value)
 {
     unsigned int next_view_start;
 
-    editor->local_edit = 0u;
-    editor->dirty = 1u;
-    editor->selection_anchor = s64_buffer_cursor(&editor->buffer);
-    editor->selection_valid = 0u;
-    editor->mark_mode = 0u;
-    s64_editor_internal_reset_preferred_column(editor);
+    record_content_edit(editor);
 
     if (value == '\n') {
         ++editor->line;
@@ -311,7 +311,7 @@ static void finish_appended_value(S64Editor* editor, unsigned char value)
     } else {
         ++editor->column;
     }
-    editor->position_cursor = s64_buffer_cursor(&editor->buffer);
+    editor->position_cursor = editor->selection_anchor;
 
     if (!editor->word_wrap || (value != '\n'
         && (editor->view_cursor_column >= VIEW_COLUMNS - 1u
@@ -331,10 +331,6 @@ static void finish_appended_value(S64Editor* editor, unsigned char value)
         editor->view_cursor_column = 0u;
     } else {
         ++editor->view_cursor_column;
-        if (editor->view_cursor_column >= VIEW_COLUMNS) {
-            ++editor->view_cursor_row;
-            editor->view_cursor_column = 0u;
-        }
     }
 
     if (editor->view_cursor_row >= VIEW_ROWS

@@ -843,7 +843,6 @@ int main(void)
                 break;
             case S64_INPUT_TOGGLE_INSERT:
                 s64_editor_toggle_insert(&editor);
-                cursor_only = 1u;
                 break;
             case S64_INPUT_TOGGLE_WRAP:
                 s64_editor_toggle_word_wrap(&editor);

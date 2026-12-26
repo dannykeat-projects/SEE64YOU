@@ -206,6 +206,7 @@ static void full_screen_edits(void) {
     memcpy(screen, (const void*)0x0400u, sizeof(screen));
     s64_ui_render(&editor);
     require(!memcmp(screen, (const void*)0x0400u, sizeof(screen)),49);
+    s64_ui_message("Status message before edit");
     require(s64_editor_delete(&editor) && editor.local_edit,50);
     s64_ui_render_edit(&editor);
     memcpy(screen, (const void*)0x0400u, sizeof(screen));
