@@ -221,8 +221,8 @@ def main():
             time.sleep(5 if args.storage_only else .25)
         raise AssertionError(f"{label}: missing {expected!r}; {text}")
 
-    def basic(label):
-        wait("READY.", label)
+    def basic(label, timeout=70):
+        wait("READY.", label, timeout=timeout)
         state["active"] = False
         save()
         keys(b"\x93PRINT 6*7\r")
@@ -397,8 +397,8 @@ def main():
         keys(b"SYS" + entry.group(1) + b"\r")
         wait(prompt, "start-" + name, timeout=args.startup_timeout)
 
-    def exitcheck(label):
-        basic(label)
+    def exitcheck(label, timeout=70):
+        basic(label, timeout=timeout)
         if label == "clean-confirmed-exit":
             if mem(0x2b, 4) == b"\x01\x08\x03\x08":
                 assert mem(0x0801, 2) == b"\0\0", \
@@ -420,7 +420,9 @@ def main():
         keys(b"S")
         wait("Save as:", basename + "-save-prompt")
         keys(native(basename) + b"\r")
-        exitcheck(basename + "-exit")
+        # A large shipping save can outlast the default screen wait; give the
+        # Editor time to reach BASIC before cleanup inspects the machine.
+        exitcheck(basename + "-exit", timeout=300)
 
     def ensure_docs():
         # Let the first shipping Editor save exercise missing-directory creation.
