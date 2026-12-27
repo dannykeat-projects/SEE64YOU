@@ -68,16 +68,77 @@ static unsigned char next_wrapped_row_start(
     return 0u;
 }
 
+#if defined(S64_REU_BUFFER)
+/* Walk wrapped rows in editor_scan-sized blocks instead of one 41-byte
+ * REU load per row. A row with 41 bytes of lookahead in the block is
+ * computed from the block; only the block tail falls back to a single
+ * row read. When ring is non-NULL, each accepted row start is recorded
+ * exactly as advance_wrapped_view's loop does. Returns the last row
+ * start <= position (or start when no row is accepted). */
+static unsigned int walk_wrapped_rows(
+    const S64Buffer* buffer, unsigned int start, unsigned int position,
+    unsigned int* ring, unsigned char* ring_slot, unsigned char* ring_rows)
+{
+    unsigned int current = start, next, block_start;
+    unsigned char offset, count, width;
+
+    while (current < position) {
+        block_start = current;
+        count = (unsigned char)s64_buffer_read(buffer, block_start, editor_scan,
+            sizeof(editor_scan));
+        if (count == 0u) break;
+        offset = 0u;
+        while (offset < count) {
+            if ((unsigned int)(count - offset) >= VIEW_COLUMNS + 1u) {
+                width = s64_wrap_width(editor_scan + offset, VIEW_COLUMNS + 1u);
+                if (width != VIEW_COLUMNS && editor_scan[offset + width] == '\n')
+                    ++width;
+                next = block_start + offset + width;
+                if (next > position) {
+                    return block_start + offset;
+                }
+                if (ring != 0) {
+                    if (++(*ring_slot) == VIEW_ROWS) *ring_slot = 0u;
+                    ring[*ring_slot] = next;
+                    if (*ring_rows < VIEW_ROWS - 1u) ++(*ring_rows);
+                }
+                current = next;
+                offset += width;
+                if (offset >= count) break;
+            } else {
+                /* Tail: not enough lookahead in this block. */
+                if (!next_wrapped_row_start(buffer, block_start + offset, &next)
+                    || next > position) {
+                    return block_start + offset;
+                }
+                if (ring != 0) {
+                    if (++(*ring_slot) == VIEW_ROWS) *ring_slot = 0u;
+                    ring[*ring_slot] = next;
+                    if (*ring_rows < VIEW_ROWS - 1u) ++(*ring_rows);
+                }
+                current = next;
+                break;
+            }
+        }
+    }
+    return current;
+}
+#endif
+
 static unsigned int wrapped_row_at(
     const S64Buffer* buffer, unsigned int start, unsigned int position
 )
 {
+#if defined(S64_REU_BUFFER)
+    return walk_wrapped_rows(buffer, start, position, 0, 0, 0);
+#else
     unsigned int next;
     while (start < position && next_wrapped_row_start(buffer, start, &next)
         && next <= position) {
         start = next;
     }
     return start;
+#endif
 }
 
 static unsigned int wrapped_cursor_end(const S64Buffer* buffer, unsigned int start)
@@ -213,12 +274,19 @@ static unsigned char advance_wrapped_view(
     S64Editor* editor, unsigned int target, unsigned char require_exact_row)
 {
     unsigned int starts[VIEW_ROWS];
+#if defined(S64_REU_BUFFER)
+    unsigned int position = editor->view_start;
+#else
     unsigned int position = editor->view_start, next;
+#endif
     unsigned char slot, rows;
 
     starts[0] = position;
     slot = rows = reuse_wrapped_prefix(editor, starts);
     position = starts[slot];
+#if defined(S64_REU_BUFFER)
+    position = walk_wrapped_rows(&editor->buffer, position, target, starts, &slot, &rows);
+#else
     while (position < target
         && next_wrapped_row_start(&editor->buffer, position, &next) && next <= target) {
         position = next;
@@ -226,6 +294,7 @@ static unsigned char advance_wrapped_view(
         starts[slot] = position;
         if (rows < VIEW_ROWS - 1u) ++rows;
     }
+#endif
     if ((require_exact_row && position != target) || target - position >= VIEW_COLUMNS) {
         return 0u;
     }
