@@ -4,6 +4,17 @@ Read [AGENTS.md](../AGENTS.md) and [todo.md](../todo.md); inspect current branch
 
 ## Checks without publishing credentials
 
+For one offline Editor validation batch, use the pinned cc65 toolchain, VICE and a local ROM directory in WSL or Linux.
+
+~~~sh
+python3 tools/run_local_checks.py --rom-dir "$S64_VICE_ROM_DIR" \
+  --operation replace_all_sparse --operation undo_insert_midpoint
+~~~
+
+The command checks a temporary checkout of HEAD with tracked edits in client, tools, docs and todo.md plus new source and test files. It stops on a failed command. It runs the harness tests, host suite, Editor I/O measurements, forced SD and USB builds, both packaged VICE checks and the requested latency operations. Omit both operation flags to skip latency measurements.
+
+Read `summary.json` in the printed `client/build/local-checks` run directory first. Each stage has a separate log. Keep the tracked patch, any new sources, ten-file inventories and both package directories with the results. The batch leaves the C64 Ultimate alone. Follow the [release handover](C64U-RELEASE-HANDOVER.md) separately for hardware acceptance.
+
 Run `sh tools/validate.sh --host-only` for host checks, including PHP compatibility and disposable loopback protocol tests. Run `sh tools/validate.sh` with pinned cc65 and VICE for the independent package, memory and manifest checks, diagnostic builds and emulator tests. Set `S64_VICE_ROM_DIR` to a directory containing compatible `kernal.rom`, `basic.rom` and `chargen.rom`. Check the output for skipped tools.
 
 Run `python3 tools/test_editor_interactions_vice.py --build-only` to check that the diagnostic fits without VICE or ROMs. Use `--rom-dir LOCAL_ROM_DIRECTORY` instead to check the row painter, clipboard, prompts and editing at full capacity. Add `--sizes 64` for a shorter menu and redraw check.

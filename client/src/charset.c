@@ -54,7 +54,12 @@ uint8_t s64_charset_petscii_to_ascii(uint8_t petscii, uint8_t* ascii)
     return 1u;
 }
 
-#define SOURCE_ASCII(value) ((value) < 0x7Fu && ((value) >= 0x20u || (value) == 9u || (value) == 10u))
+/* Source text allows TAB, LF and printable 32..126 only. The shared
+ * predicate rejects directly: cc65 -Os then compares the register byte
+ * against constants instead of materialising the negated accept
+ * expression (jsr bnega plus a stack spill) in both block converters. */
+#define SOURCE_REJECT(value) \
+    ((value) >= 0x7Fu || ((value) < 0x20u && (value) != 9u && (value) != 10u))
 
 #ifdef __CC65__
 #pragma register-vars (push, on)
@@ -63,15 +68,14 @@ uint8_t s64_charset_source_to_ascii(uint8_t* bytes, uint8_t count)
 {
     register uint8_t* cursor = bytes;
     register uint8_t remaining = count;
-    uint8_t value;
+    register uint8_t value;
 
     while (remaining != 0u) {
-#ifdef S64_NATIVE_PETSCII
-        value = petscii_to_ascii[*cursor];
-#else
         value = *cursor;
+#ifdef S64_NATIVE_PETSCII
+        value = petscii_to_ascii[value];
 #endif
-        if (!SOURCE_ASCII(value)) return 0u;
+        if (SOURCE_REJECT(value)) return 0u;
         *cursor++ = value;
         --remaining;
     }
@@ -82,16 +86,38 @@ uint8_t s64_charset_source_from_ascii(uint8_t* bytes, uint8_t count)
 {
     register uint8_t* cursor = bytes;
     register uint8_t remaining = count;
-    uint8_t value;
+    register uint8_t value;
 
     while (remaining != 0u) {
         value = *cursor;
-        if (!SOURCE_ASCII(value)) return 0u;
+        if (SOURCE_REJECT(value)) return 0u;
 #ifdef S64_NATIVE_PETSCII
         *cursor = ascii_to_petscii[value];
 #endif
         ++cursor;
         --remaining;
+    }
+    return 1u;
+}
+
+/* Validation discards the mapped bytes. Use an 8-bit inner counter
+ * even when the caller supplies a full DOS block. */
+uint8_t s64_charset_source_valid(const uint8_t* bytes, unsigned int count)
+{
+    register const uint8_t* cursor = bytes;
+    register uint8_t remaining;
+    register uint8_t value;
+
+    while (count != 0u) {
+        remaining = count > 255u ? 255u : (uint8_t)count;
+        count -= remaining;
+        do {
+            value = *cursor++;
+#ifdef S64_NATIVE_PETSCII
+            value = petscii_to_ascii[value];
+#endif
+            if (SOURCE_REJECT(value)) return 0u;
+        } while (--remaining != 0u);
     }
     return 1u;
 }

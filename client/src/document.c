@@ -587,10 +587,11 @@ static uint8_t source_byte(const S64Buffer* body, unsigned int position)
 
 /* The native bytes and their wire equivalents occupy the same space. */
 static uint8_t read_wire_chunk(const S64Buffer* body, unsigned int offset,
-    uint8_t* bytes, unsigned int count)
+    uint8_t* bytes, unsigned int count, uint8_t validate_only)
 {
     if (s64_buffer_read(body, offset, bytes, count) != count
         || s64_buffer_read_error(body)) return 0u;
+    if (validate_only) return s64_charset_source_valid(bytes, count);
 #ifdef S64_INDEPENDENT_EDITOR
     while (count > S64_DOCUMENT_WIRE_CHUNK) {
         if (!s64_charset_source_to_ascii(bytes, S64_DOCUMENT_WIRE_CHUNK)) return 0u;
@@ -618,7 +619,7 @@ static uint8_t source_valid(const S64Document* document, uint8_t* scratch,
     for (position = 0u; position < length; position += count) {
         count = length - position;
         if (count > scratch_capacity) count = scratch_capacity;
-        if (!read_wire_chunk(body, position, scratch, count)) return 0u;
+        if (!read_wire_chunk(body, position, scratch, count, 1u)) return 0u;
     }
     if (s64_buffer_read_error(body)) return 0u;
     if (document->kind == S64_DOCUMENT_KIND_8SS
@@ -766,7 +767,7 @@ S64DocumentResult s64_document_write_wire(
     while (offset < length) {
         chunk = length - offset > WRITE_CHUNK_SIZE
             ? WRITE_CHUNK_SIZE : (uint16_t)(length - offset);
-        if (!read_wire_chunk(document->body, offset, write_chunk, chunk)
+        if (!read_wire_chunk(document->body, offset, write_chunk, chunk, 0u)
             || !sink(write_chunk, chunk, context)) return S64_DOCUMENT_SINK_ERROR;
         offset += chunk;
     }

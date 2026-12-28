@@ -38,6 +38,11 @@ MULTIFORMAT_INPUTS = {"M8STYLE.8ss": STYLE, "M8NOTES.md": TEXT.replace(b"\n", b"
 MULTIFORMAT_OUTPUTS = {"M8NEWSS.8ss", "M8COPY.8ss", "M8COPY.8ss.tmp", "M8COPY.8ss.bak",
                        "M8RECOVER.8ss", "M8NEWTXT.txt", "M8OUT.md", "M8RAWOUT.txt",
                        "M8INVALID.8tml", "M8UISTYLE.8ss", "M8UITEXT.txt", "M8UIMD.md", "M8UIZERO.txt"}
+REPLACE_CASES = {
+    "M8RONE": (b"alpha qq omega qq", b"R", 1),
+    "M8RSPARSE": ((b"z" * 127 + b"qq" + b"az" * 64) * 16, b"A", 16),
+    "M8RDENSE": (b"qq" * 1024, b"A", 1024),
+}
 
 
 def native(text):
@@ -98,6 +103,8 @@ def main():
                         help="Also test native 8SS/text storage and shipping recovery/Save As; not physical keys")
     parser.add_argument("--recovery-only", action="store_true",
                         help="With --multiformat, isolate shipping recovery/Save As with full restoration")
+    parser.add_argument("--replace-check", action="store_true",
+                        help="With --multiformat, verify Replace and sparse/dense Replace All through Save As")
     parser.add_argument("--publisher-mouse", action="store_true",
                         help="Use firmware REST mouse input to open and leave the local picker")
     parser.add_argument("--publisher-acceptance", action="store_true",
@@ -107,6 +114,8 @@ def main():
     args = parser.parse_args()
     if args.storage_only and args.settings_only:
         parser.error("--storage-only and --settings-only are mutually exclusive")
+    if args.replace_check and (not args.multiformat or args.storage_only or args.settings_only):
+        parser.error("--replace-check requires --multiformat without --storage-only/--settings-only")
     if args.multiformat and args.settings_only:
         parser.error("--multiformat and --settings-only are mutually exclusive")
     if args.recovery_only and (not args.multiformat or args.storage_only or args.settings_only):
@@ -147,6 +156,7 @@ def main():
              "storage_only": args.storage_only, "source_benchmark": args.source_benchmark,
              "multiformat": args.multiformat,
              "recovery_only": args.recovery_only,
+             "replace_check": args.replace_check,
              "probe_name": probe_name,
              "shipping_editor_UI_tested": not args.storage_only and not args.settings_only,
              "storage_root": args.storage_root, "folder": folder, "created_folder": False,
@@ -265,9 +275,19 @@ def main():
     scratch = mem(827, 1)
     state["scratch_827"] = scratch.hex()
     save()
+
+    def restore_scratch():
+        # live() BASIC PEEKs pass through $033B; a preflight refusal before
+        # staging would otherwise leave the last PEEK value in place.
+        api("machine:writemem", "PUT", address="033B", data=scratch.hex())
+        assert mem(827, 1) == scratch, "Scratch byte restoration differs"
+
     basic("baseline")
-    prior = live(53297)
-    colours = [live(a) for a in (53280, 53281, 646)]
+    try:
+        prior = live(53297)
+        colours = [live(a) for a in (53280, 53281, 646)]
+    finally:
+        restore_scratch()
     irq = mem(0x314, 2)
     drives = api("drives")
     configs = api("configs/*")
@@ -284,9 +304,21 @@ def main():
         ftp = ftplib.FTP(args.host, timeout=20)
         ftp.login()
 
+    empty_fixtures = set()
+
     def fetch(path):
         buffer = io.BytesIO()
-        ftp.retrbinary("RETR " + path, buffer.write)
+        try:
+            ftp.retrbinary("RETR " + path, buffer.write)
+        except ftplib.error_perm as error:
+            # Zero-byte fixtures: tested-firmware FTP refuses RETR of an
+            # empty file. Tolerate 550 only for the exact empty snapshot
+            # paths, and only after REST :info confirms size zero.
+            if buffer.tell() or not str(error).startswith("550 ") or path not in empty_fixtures:
+                raise
+            info = json.loads(api("files/" + path.lstrip("/") + ":info"))
+            if info["errors"] or info["files"]["size"] != 0:
+                raise
         return buffer.getvalue()
 
     def put(path, data):
@@ -360,6 +392,8 @@ def main():
     if args.multiformat:
         reserved.update(MULTIFORMAT_INPUTS)
         reserved.update(MULTIFORMAT_OUTPUTS)
+    if args.replace_check:
+        reserved.update(name + ".txt" for name in REPLACE_CASES)
     if args.source_benchmark:
         for label, size in (("1", 1024), ("16", 16384), ("60", 61440)):
             source = LARGE_HEADER + (b"0123456789012345678901234567890123456789\n" * 1536)[:size - len(LARGE_HEADER)]
@@ -610,23 +644,59 @@ def main():
         if args.multiformat and not args.storage_only:
             # Use the shipped recovery and exit/Save As UI with ordinary
             # buffered keys. Modifier-based New/Open are separate gates.
+            # Tested-firmware FTP refused readback of the zero-byte
+            # snapshot; create that fixture natively and verify both ends
+            # through REST :info instead of RETR.
             ensure_docs()
-            for snapshot, source, basename, kind in (
+            cases = [
                     (RECOVERY_NAMES[1], STYLE, "M8UISTYLE", "8SS"),
                     (RECOVERY_NAMES[2], TEXT, "M8UITEXT", "TEXT"),
                     (RECOVERY_NAMES[2], TEXT, "M8UIMD.md", "TEXT"),
-                    (RECOVERY_NAMES[2], b"", "M8UIZERO", "TEXT")):
-                put(folder + "/" + snapshot, source)
+                    (RECOVERY_NAMES[2], b"", "M8UIZERO", "TEXT")]
+            if args.replace_check:
+                cases.extend((RECOVERY_NAMES[2], data, name, "TEXT")
+                             for name, (data, _, _) in REPLACE_CASES.items())
+            for snapshot, source, basename, kind in cases:
+                if source:
+                    put(folder + "/" + snapshot, source)
+                else:
+                    empty_fixtures.update((folder + "/" + snapshot, docs_dir + "/M8UIZERO.txt"))
+                    launch(probe_name, "C CAPTURE T TEST R RESTORE")
+                    keys(b"Z")
+                    wait("EMPTY RECOVERY CREATED", "native-empty-recovery")
+                    exitcheck("native-empty-recovery-exit")
+                    info = json.loads(api("files/" + (folder + "/" + snapshot).lstrip("/") + ":info"))
+                    assert not info["errors"] and info["files"]["size"] == 0
+                    mark("native-DOS-zero-byte-plain-text-snapshot-created")
                 launch("SEE64YOU.PRG", "Recovery: Y open")
                 keys(b"Y")
                 recovered = wait("Recovered snapshot", basename + "-recovered")
                 assert kind in recovered.splitlines()[0], recovered
+                if basename in REPLACE_CASES:
+                    _, choice, count = REPLACE_CASES[basename]
+                    keys(b"\x8b")  # F6
+                    wait("Find:", basename + "-find")
+                    keys(native("qq") + b"\r")
+                    wait("With:", basename + "-with")
+                    keys(native("xyz") + b"\r")
+                    wait("R=one A=all:", basename + "-choice")
+                    keys(choice + b"\r")
+                    message = "Replaced one match" if choice == b"R" else f"Replaced {count} matches"
+                    wait(message, basename + "-done", timeout=180)
+                    source = source.replace(b"qq", b"xyz", count)
                 save_exit(basename)
                 suffix = ".8ss" if kind == "8SS" else ".txt"
                 filename = basename if "." in basename else basename + suffix
-                assert fetch(docs_dir + "/" + filename) == source
+                path = docs_dir + "/" + filename
+                if source:
+                    assert fetch(path) == source
+                else:
+                    info = json.loads(api("files/" + path.lstrip("/") + ":info"))
+                    assert not info["errors"] and info["files"]["size"] == 0
                 assert not any(p.rsplit("/", 1)[-1].upper() == snapshot for p in ftp.nlst(folder))
                 mark("shipping-" + basename + "-recovery-kind-save-as-exact-source")
+                if basename in REPLACE_CASES:
+                    mark(f"shipping-{basename}-replace-{count}-exact-source")
         if not args.settings_only and not args.recovery_only:
             ensure_docs()
             put(docs_dir + "/T8IN.8tml", SOURCE)
@@ -889,7 +959,7 @@ def main():
                 assert [live(a) for a in (53280, 53281, 646)] == colours
                 assert mem(0x314, 2) == irq and api("drives") == drives and api("configs/*") == configs
                 basic("restored-basic")
-                api("machine:writemem", "PUT", address="033B", data=scratch.hex())
+                restore_scratch()
                 if benchmark_before is not None:
                     api("machine:writemem", "PUT", address="C500", data=benchmark_before.hex())
                     assert mem(0xc500, 50) == benchmark_before, "Benchmark scratch restoration differs"

@@ -225,13 +225,28 @@ int main(void)
         cputs(mode == 'c' ? "DOS CONTEXT CAPTURED\r\n" : "DOS CONTEXT RESTORED\r\n");
         return 0;
     }
+#ifdef S64_MULTIFORMAT_STORAGE_PROBE
+    CHECK(mode == 't' || mode == 'z', 32);
+#else
     CHECK(mode == 't', 32);
+#endif
     CHECK(s64_reu_probe_banks() == 256u, 1);
     s64_dos_init(&dos, execute, S64_DOS_TARGET_SECONDARY);
     CHECK(s64_dos_change_dir(&dos, S64_PACKAGE_DIRECTORY) == S64_DOS_OK, 2);
     s64_buffer_init(&body);
     s64_document_init(&document, &body);
     s64_local_init(&local, &dos, &document);
+#ifdef S64_MULTIFORMAT_STORAGE_PROBE
+    /* Tested-firmware FTP refused zero-byte readback; create the empty
+     * plain-text snapshot natively and verify it through REST :info. */
+    if (mode == 'z') {
+        CHECK(s64_local_new_kind(&local, S64_DOCUMENT_KIND_TEXT, 1u) == S64_LOCAL_OK, 100);
+        CHECK(s64_local_recovery_exists(&local, &exists) == S64_LOCAL_OK && !exists, 101);
+        CHECK(s64_local_save_recovery(&local) == S64_LOCAL_OK, 102);
+        cputs("EMPTY RECOVERY CREATED\r\n");
+        return 0;
+    }
+#endif
     CHECK(s64_local_save_as(&local, "T8EMPTY", 0u) == S64_LOCAL_OK, 3);
     CHECK(s64_local_open(&local, "T8IN.8tml", 1u) == S64_LOCAL_OK, 4);
     CHECK(s64_local_save_as(&local, "T8COPY", 0u) == S64_LOCAL_OK, 5);

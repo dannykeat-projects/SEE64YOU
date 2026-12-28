@@ -213,6 +213,46 @@ int main(void)
     require_text(&editor, "alpha B alpha", "replace selection content");
 
     s64_editor_init(&editor);
+    insert_text(&editor, "xabxy");
+    s64_editor_home(&editor);
+    s64_editor_right(&editor);
+    s64_editor_right(&editor);
+    require(s64_editor_find_next(&editor, "ab", 1u), "wrapped find crosses the cursor");
+    require(s64_editor_selection_start(&editor) == 1u, "overlap match start");
+    require(s64_editor_selection_end(&editor) == 3u, "overlap match end");
+
+    s64_editor_init(&editor);
+    insert_text(&editor, "xabxy");
+    s64_editor_home(&editor);
+    s64_editor_right(&editor);
+    s64_editor_right(&editor);
+    require(s64_editor_find_previous(&editor, "ab", 1u), "wrapped reverse find crosses the cursor");
+    require(s64_editor_selection_start(&editor) == 1u, "reverse overlap match start");
+    require(s64_editor_selection_end(&editor) == 3u, "reverse overlap match end");
+
+    {
+        /* Exceed the REU scan overlap to exercise the fallback loop. */
+        const char* long_miss = "xtail0123456789abcdefghijklmnopqrstuvwxyz0123456789";
+        const char* long_query = long_miss + 5;
+
+        s64_editor_init(&editor);
+        insert_text(&editor, long_miss + 1);
+        require(!s64_editor_find_next(&editor, long_miss, 1u), "query longer than buffer misses");
+        require(!s64_editor_find_previous(&editor, long_miss, 1u), "reverse long query misses");
+        require(!s64_editor_find_next(&editor, "", 1u), "empty query rejected");
+        require(!s64_editor_find_previous(&editor, "", 1u), "empty reverse query rejected");
+
+        s64_editor_home(&editor);
+        require(s64_editor_find_next(&editor, long_query, 1u), "long query matches at buffer end");
+        require(s64_editor_selection_start(&editor) == 4u, "long query match start");
+        require(s64_editor_selection_end(&editor) == 50u, "long query match ends at buffer end");
+        require(s64_editor_find_next(&editor, long_query, 1u), "long query next wraps");
+        require(s64_editor_selection_start(&editor) == 4u, "wrapped long query match start");
+        require(s64_editor_find_previous(&editor, long_query, 1u), "long query previous from wrap");
+        require(s64_editor_selection_start(&editor) == 4u, "previous long query match start");
+    }
+
+    s64_editor_init(&editor);
     insert_text(&editor, "aa aa aa");
     {
         unsigned int replaced = 0u;

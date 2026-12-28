@@ -10,6 +10,8 @@ Click in the text to place the cursor. Hold the left mouse button and drag acros
 
 With word wrap enabled, a word that would cross the right margin moves to the next screen row. An unbroken word wider than the screen splits at the margin. These visual breaks leave the saved text unchanged.
 
+With word wrap off, Up and Down remember the preferred column. Moving to a shorter line stops at its end. Moving back to a longer line restores the preferred column, even on lines over 32,767 characters long.
+
 Go to Line counts source lines from 1. It moves to the start of the requested line, including after Undo or Redo. Wrapped rows do not add line numbers.
 
 F1 toggles MARK selection; F3 copies, F5 cuts, F7 pastes. Ctrl+S saves and Ctrl+Shift+S uses Save As where the keyboard mapping supports those chords. Ctrl+O opens; Ctrl+F searches; F2/F4 repeat the search; Ctrl+H or F6 replaces; Ctrl+G goes to a line; Ctrl+Delete deletes back to the previous Ctrl+Left word boundary as one undoable edit, or deletes the active selection; Ctrl+Z / Ctrl+Shift+Z undo/redo; Ctrl+W toggles visual word wrap. See [input](INPUT.md) for C64/USB mapping and physical acceptance limitations.
@@ -21,6 +23,8 @@ The 8TML Format menu provides Bold, Italic, List, Link and Heading. **Heading** 
 RUN/STOP and File → Exit require confirmation even when the document is saved. A dirty document offers Save / Discard / Cancel; failures keep the Editor open.
 
 If a text prompt shows **Too long**, press DEL to shorten the entry or RUN/STOP to cancel. Return waits until the entry is corrected. Replace All displays **Replacing...** while it works. Supplying the same search and replacement text leaves the document and undo history intact.
+
+Replace and Replace All commit the replacement only after the REU write succeeds, even when the document is nearly full. If the write is refused, the current match survives and earlier replacements remain. After an interruption, check the reported count and inspect the text before saving.
 
 ## Persistence and safety
 

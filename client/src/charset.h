@@ -19,4 +19,7 @@ uint8_t s64_charset_ascii_to_native(uint8_t ascii, uint8_t* native);
 uint8_t s64_charset_source_to_ascii(uint8_t* bytes, uint8_t count);
 uint8_t s64_charset_source_from_ascii(uint8_t* bytes, uint8_t count);
 
+/* Apply the same source filter without modifying the native bytes. */
+uint8_t s64_charset_source_valid(const uint8_t* bytes, unsigned int count);
+
 #endif

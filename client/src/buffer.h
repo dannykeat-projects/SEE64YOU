@@ -59,6 +59,14 @@ int s64_buffer_insert_bytes(S64Buffer* buffer, const unsigned char* data, unsign
 #if defined(S64_REU_BUFFER) && !defined(S64_STORAGE_READ_ONLY)
 /* Replace bytes at the cursor and advance it without moving the gap. */
 int s64_buffer_overwrite_bytes(S64Buffer* buffer, const unsigned char* data, unsigned int length);
+/* Replace a logical range with batch bytes that never alias the scan buffer. */
+int s64_buffer_replace_bytes(
+    S64Buffer* buffer,
+    unsigned int start,
+    unsigned int end,
+    const unsigned char* data,
+    unsigned int length
+);
 #endif
 #if defined(S64_REU_BUFFER) && defined(S64_INDEPENDENT_EDITOR)
 unsigned int s64_buffer_line_start(const S64Buffer* buffer, unsigned int position);

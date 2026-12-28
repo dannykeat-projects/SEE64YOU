@@ -6,12 +6,32 @@ Use the [release handover](docs/C64U-RELEASE-HANDOVER.md) for build, package and
 
 ### Data preservation and error reporting
 
+- [x] Preserve the original match on a refused REU write with one byte free. Both Replace and Replace All retained 61,439 bytes under host fault injection and retried successfully to 61,440. The installed SD package passed 43 combined hardware checks with exact file readback and machine restoration.
+
+- [x] Integrate optional `--multiformat --replace-check` acceptance into the hardware harness. The focused SD run passed 24 checks including exact saved output for one of two matches, 16 sparse matches and 1,024 dense matches. Installed package hashes and restoration were verified.
+
+- [x] Protect single Replace when the free gap can hold the replacement. Host fault injection verified that a failed gap move or staged write preserved the original selection, bytes, cursor and clean state. The installed Editor passed single Replace and sparse and dense Replace All with exact Save As readbacks.
+
 - [x] **Reject overlong prompt input instead of acting on its prefix.** The shipping Editor on the C64 Ultimate displayed `Too long. DEL or STOP`, blocked Return, and accepted the corrected 33-character filename and 32-character Find query. It opened the intended file and selected the intended match only after correction.
 - [x] **Preserve the active document when Open fails validation.** The independent Editor stages incoming content in a separate REU bank. Host checks cover invalid content, oversized input and a failed close. On the C64 Ultimate, a rejected malformed file left the unsaved edit and cursor in place, and Save As preserved the edit byte for byte.
 - [x] **Stop wrapping a search after a failed REU read.** Host fault injection verifies Find Next and Find Previous stop with the cursor and selection unchanged.
 - [x] **Report interrupted Replace All accurately.** The command distinguishes refusal from interruption and returns the number of completed replacements. The fault test verifies the surviving bytes and the cleared history after a partial edit. [Fault fixture](client/tests/editor_format_fault_test.c)
 
 ### Responsiveness and controls
+
+- [x] **Reduce MODEL usage and speed up backward Go to Line.** MODEL uses 14,382 of 15,360 bytes. From the midpoint of 60,000 bytes, jumping to line 2 took 3 PAL ticks on regular lines and 4 on the long-first-line fixture. Both host fixtures require fewer than 2,048 REU bytes.
+
+- [x] **Keep vertical navigation on the correct line for long unwrapped text.** A PAL VICE regression moves Down from column 40,001 to the end of a one-character line and Up to the original column. The editor clamps the offset before 16-bit addition.
+
+- [x] **Check search bounds once per scan.** Tests cover a 32-byte match at the end of a 255-byte block, both scan directions, wrapping, the final byte, oversized queries and empty queries.
+
+- [x] **Bound wrapped Find Next and Find Previous.** A miss from the midpoint of a 60,000-byte document reads 61,602 REU bytes instead of 92,400 in either direction. Tests cover matches spanning the cursor and cap redundant reads. The combined SD build passed 43 hardware checks and returned to BASIC with matching installed files.
+- [x] **Avoid counting the same line twice on End.** PAL VICE measured 184 ticks instead of 245 from the midpoint of a 60,000-byte line. A failed REU scan falls back to position recalculation.
+- [x] **Skip redundant REU copies on deletion at full capacity.** Deleting at offset 1 in a 61,440-byte document went from 241 stores to zero. The C64U saved the expected bytes after deletion.
+
+- [x] **Measure and accelerate the shipping Replace All routine.** Direct PAL VICE sparse replacement on 60,000 bytes fell from 2,843 to 1,184 ticks on a single line and 2,688 to 1,025 on 40-column lines. The C64 Ultimate saved the exact expected bytes for 16 sparse and 1,024 dense matches. Both performance tools exercise the batched routine. Host faults on the first and second individual staged writes preserved the uncommitted match.
+
+- [x] **Reduce source conversion and validation time.** On the same PAL-60 C64 Ultimate, 60 KiB native Open fell from 2,085 to 1,728 ticks and Save As from 1,396 to 981 ticks. All three benchmark sizes passed exact readback. The optimized SD package passed 34 combined checks and 11 Settings checks, with 1,535/1,533 bytes of SD/USB Editor resident headroom.
 
 - [x] **Keep the cursor visible when Return changes the top wrapped row.** Load a first line of 23 letters, a space and 25 letters, followed by 32 short lines. From the start, press Down 23 times, Up 22 times, Right twice, Return, then Up. Host and C64 Ultimate retests show the shortened first line again, and a typed marker saves at the visible start of the document.
 - [x] **Improve dense Replace All latency and feedback.** On the same C64 Ultimate fixture, changing all 1,024 occurrences of `qq` to `xyz` fell from 22.58 to 5.72 seconds. The status showed `Replacing...` and Save As matched the expected bytes. Identical Replace All fell from 22.32 to 0.30 seconds and left the document clean. The no-match control held at 0.30 seconds. Host fault injection verified that a failed staged write preserves its source span and reports only committed replacements. SD and USB fit and manifests passed with 586 bytes free in MODEL and 1,278/1,276 bytes of resident headroom.
@@ -54,7 +74,7 @@ Use the [release handover](docs/C64U-RELEASE-HANDOVER.md) for build, package and
 - [x] **Guide users through choosing source, choosing target and reviewing publication.** Typing a target name skips the server list. On the C64 Ultimate over Ethernet, the SD package selected a local source and kept the target when the chooser was cancelled. Against a disposable endpoint, cancelling create left the file absent, confirmed create uploaded exact bytes, and cancelling replace preserved them.
 
 - [ ] Reproduce the reported 8TML upload error with a sanitized failing document. Capture the operation, server status and normalized byte count. Check remote state before retrying any uncertain write. A successful create with a different source is recorded in the [prior acceptance notes](https://github.com/dannykeat-projects/SEE64YOU/blob/51dde1c/todo.md).
-- [ ] Exercise invalid key, failed Network target `$03` connect, reconnect, cancellation and socket cleanup on an independent endpoint. Verify Settings import, remote paging, replacement and relative links in an external reader.
+- [ ] Exercise invalid key, failed Network target `$03` connect, reconnect, cancellation and socket cleanup on an independent endpoint. Verify remote paging, replacement and relative links in an external reader.
 
 ## Release and compatibility
 
@@ -62,12 +82,14 @@ Use the [release handover](docs/C64U-RELEASE-HANDOVER.md) for build, package and
 - [x] Retire the combined runtime experiment, bundled browser, flat folder prototype and obsolete Publisher companion probe. Validate the shipping package separately from managed compatibility builds.
 - [x] Verify backward Go to Line after undo and redo on the 6,000-byte REU fixture and check the independent Editor navigation cases in VICE.
 
-- [ ] **Make hardware validation recover cleanly from long runs.** The harness now refreshes FTP before native readback and cleanup. Shipping Save As exits now wait up to 300 seconds for BASIC (the baseline outlasted the 70-second screen wait); the storage-only live gate still passes all 9 gates with restoration. Still open: integrate the native-DOS method for staging zero-byte recovery fixtures on firmware that refuses the FTP upload (the `b""` recovery case at the multiformat loop still uses FTP `put`).
+- [x] **Complete multiformat hardware validation.** The updated harness passed 34 combined SD checks on firmware 1.2.1 with the `7f0fd87` package, including native empty snapshot creation, Editor recovery and zero-byte Save As.
+- [x] Restore and verify scratch byte `$033B` before preflight can refuse staging. The existing Settings key triggered refusal on hardware and independent readback matched the captured byte.
 - [ ] Track upstream draft changes and validator redistribution licensing. Keep literal source access, supported transport and safe local storage as prerequisites for any download-to-edit proposal.
 - [x] Retire the managed Editor package and resume fixture. Keep independent Editor fit checks and direct tests for restored state and revocation failures.
 - [x] Check that the Editor interaction diagnostic links during package validation and only mark its VICE report complete after redraw checks pass.
 - [x] Remove unused Editor overlay code and unreachable Settings setup and migration branches. Keep journal diagnostics separate and share settings record validation with Publisher.
-- [ ] Verify the smaller SD package on C64 Ultimate before release, including Editor recovery, Publisher file selection, Settings exit and full file and machine restoration.
+- [x] Verify SD Editor recovery, Publisher file selection and restoration at `7f0fd87`. All 23 full SD checks, nine benchmark checks and separate native multiformat checks passed. All 16 original files and machine state were restored.
+- [x] Verify Settings import and exit on SD. All 11 checks passed with a disposable key. The original key and all ten installed package files matched their expected hashes.
 - [ ] Verify machine restoration on C64U before retiring any shared launcher compatibility code.
 
 Prior host measurements and firmware-specific receipts are preserved in the [candidate ledger](https://github.com/dannykeat-projects/SEE64YOU/blob/51dde1c/todo.md).

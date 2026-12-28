@@ -104,6 +104,54 @@ static void test_full_decode_and_source_filter(void)
     }
 }
 
+/* Compare blocks with the exhaustive single-byte cases above. Only the
+ * prefix before the first invalid byte may change. */
+static void check_source_blocks(uint8_t (*convert)(uint8_t*, uint8_t))
+{
+    uint8_t block[8];
+    uint8_t expected[8];
+    uint16_t value;
+    uint8_t position, i;
+
+    block[0] = 0x41u;
+    assert(convert(block, 0u) && block[0] == 0x41u);
+    for (value = 0u; value < 256u; ++value) {
+        for (position = 0u; position < sizeof(block); ++position) {
+            uint8_t valid = 1u;
+            for (i = 0u; i < sizeof(block); ++i) {
+                block[i] = expected[i] = i == position ? (uint8_t)value : 0x41u;
+                if (valid) valid = convert(&expected[i], 1u);
+            }
+            assert(convert(block, sizeof(block)) == valid);
+            for (i = 0u; i < sizeof(block); ++i) assert(block[i] == expected[i]);
+        }
+    }
+}
+
+/* A full DOS block crosses two 8-bit counter boundaries. */
+static void check_source_valid_spans(void)
+{
+    static const uint16_t positions[] = { 0u, 63u, 254u, 255u, 509u, 510u, 511u };
+    uint8_t block[512];
+    uint16_t value, i;
+    uint8_t position;
+
+    for (i = 0u; i < sizeof(block); ++i) block[i] = 0x41u;
+    assert(s64_charset_source_valid(block, 0u));
+    for (value = 0u; value < 256u; ++value) {
+        uint8_t probe = (uint8_t)value;
+        uint8_t valid = s64_charset_source_to_ascii(&probe, 1u);
+        for (position = 0u; position < sizeof(positions) / sizeof(positions[0]); ++position) {
+            i = positions[position];
+            block[i] = (uint8_t)value;
+            assert(s64_charset_source_valid(block, sizeof(block)) == valid);
+            assert(block[i] == value);
+            block[i] = 0x41u;
+        }
+    }
+    for (i = 0u; i < sizeof(block); ++i) assert(block[i] == 0x41u);
+}
+
 int main(void)
 {
     test_printable_ascii_round_trip();
@@ -111,6 +159,9 @@ int main(void)
     test_shifted_punctuation();
     test_newline_and_rejections();
     test_full_decode_and_source_filter();
+    check_source_blocks(s64_charset_source_to_ascii);
+    check_source_blocks(s64_charset_source_from_ascii);
+    check_source_valid_spans();
     puts("charset tests passed");
     return 0;
 }

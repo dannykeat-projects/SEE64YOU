@@ -95,6 +95,13 @@ static int move_gap(S64Buffer* buffer, unsigned int position, unsigned char use_
     (void)use_scan;
 #endif
     invalidate_window(buffer);
+    if (buffer->gap_start == buffer->gap_end) {
+        /* With no free space the text is contiguous at every gap position. */
+        if (position > S64_BUFFER_CAPACITY) return 0;
+        buffer->gap_start = position;
+        buffer->gap_end = position;
+        return 1;
+    }
     distance = left ? buffer->gap_start - position : position - buffer->gap_start;
     while (distance) {
         chunk = distance > capacity ? capacity : distance;
@@ -438,6 +445,38 @@ int s64_buffer_overwrite_bytes(S64Buffer* buffer, const unsigned char* data, uns
     if (length != 0u && !s64_reu_store(
             document_bank, physical_position(buffer, cursor), data, length)) return 0;
     buffer->cursor = cursor + length;
+    return 1;
+}
+
+/* Editor prompt/batch bytes never alias the shared scan buffer, so the move
+ * may reuse it. Commit the logical range only after the single store. */
+int s64_buffer_replace_bytes(
+    S64Buffer* buffer,
+    unsigned int start,
+    unsigned int end,
+    const unsigned char* data,
+    unsigned int length
+)
+{
+    if (buffer == 0 || s64_buffer_read_error(buffer)
+        || start >= end || end > s64_buffer_length(buffer)) {
+        return 0;
+    }
+    if (length > s64_buffer_free(buffer) + (end - start)) return 0;
+    if (length != 0u && data == 0) return 0;
+
+    if (buffer->gap_start != start && !move_gap(buffer, start, 1u)) return 0;
+    invalidate_window(buffer);
+    if (length != 0u
+        && !s64_reu_store(
+            document_bank, (uint16_t)start, data, (uint16_t)length
+        )) {
+        return 0;
+    }
+
+    buffer->gap_start = start + length;
+    buffer->gap_end += end - start;
+    buffer->cursor = buffer->gap_start;
     return 1;
 }
 

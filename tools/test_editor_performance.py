@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Measure production Editor REU I/O scaling on the host, not C64 latency.
 
-This builds the production editor/buffer/history/clipboard code with a
-simulated two-bank REU.
+This builds the production editor/buffer/history/clipboard/formatting code
+with a simulated two-bank REU.
 Counters exclude fixture preparation, UI, overlays, disk and network. Host CPU
 time is reported separately and is not a proxy for C64 responsiveness.
 """
@@ -24,6 +24,7 @@ HARNESS = r'''
 #include <string.h>
 #include <time.h>
 #include "editor.h"
+#include "editor_internal.h"
 #include "clipboard.h"
 #include "document.h"
 #include "platform/reu.h"
@@ -78,6 +79,35 @@ static void fixture(unsigned int size, unsigned int lines)
     assert(s64_buffer_cursor(&editor.buffer) == size / 2u);
 }
 
+static void check_backward_jump(unsigned int expected)
+{
+    assert(s64_buffer_cursor(&editor.buffer) == 30000u);
+    loads = stores = loaded = stored = 0;
+    assert(s64_editor_go_to_line(&editor, 2u));
+    assert(s64_buffer_cursor(&editor.buffer) == expected);
+    assert(editor.line == 2u && editor.column == 1u);
+    assert(editor.position_cursor == expected);
+    assert(loaded < 2048u);
+}
+
+static void backward_jump_to_second_line(void)
+{
+    fixture(60000u, 1u);
+    check_backward_jump(40u);
+
+    /* Uneven fixture: one long first line, then newlines at 29995, 29997
+     * and 29999; line 2 is the single byte at offset 29996. */
+    memset(memory[0], 'a', 60000u);
+    memory[0][29995u] = '\n';
+    memory[0][29997u] = '\n';
+    memory[0][29999u] = '\n';
+    s64_buffer_init(&editor.buffer);      /* Invalidate the read window. */
+    editor.buffer.gap_start = 60000u;
+    editor.buffer.cursor = 30000u;
+    s64_editor_document_loaded(&editor);  /* Recalculate the position caches. */
+    check_backward_jump(29996u);
+}
+
 int main(void)
 {
     static const unsigned int sizes[] = {1024u, 16384u, 60000u};
@@ -88,9 +118,12 @@ int main(void)
         "undo_paste_256_midpoint", "paste_1024_midpoint", "save_preflight_and_write",
         "point_one_row_back", "overwrite_midpoint", "move_up_midpoint",
         "move_down_midpoint", "home_from_midpoint", "write_wire",
-        "find_missing", "replace_all_sparse", "undo_replace_128"
+        "find_missing", "replace_all_sparse", "undo_replace_128", "find_previous_missing"
     };
     unsigned int n, lines, operation;
+    /* One static host regression before the measured operations; the
+     * reported rows and their counters stay unchanged. */
+    backward_jump_to_second_line();
     for (n = 0; n < 3u; ++n) for (lines = 0; lines < 2u; ++lines)
     for (operation = 0; operation < sizeof(names) / sizeof(names[0]); ++operation) {
         unsigned int size = sizes[n];
@@ -168,8 +201,11 @@ int main(void)
             case 16: s64_editor_home(&editor); break;
             case 17: ok = s64_document_write_wire(&document, count_output, 0) == S64_DOCUMENT_OK; break;
             case 18: ok = !s64_editor_find_next(&editor, "missing", 1u); break;
-            case 19: ok = s64_editor_replace_all(&editor, "X", "YZ", &replacements) == S64_REPLACE_OK; break;
+            /* The harness lacks S64_MANAGED_OVERLAY, so s64_editor_replace_all
+             * falls through to legacy; measure the shipping batched routine. */
+            case 19: ok = s64_editor_replace_all_batched(&editor, "X", "YZ", &replacements) == S64_REPLACE_OK; break;
             case 20: ok = s64_editor_undo(&editor); break;
+            case 21: ok = !s64_editor_find_previous(&editor, "missing", 1u); break;
         }
         seconds = (double)(clock() - started) / CLOCKS_PER_SEC;
         assert(ok);
@@ -195,7 +231,11 @@ int main(void)
         if (operation == 15u) assert(s64_buffer_cursor(&editor.buffer) == size / 2u + 40u);
         if (operation == 16u) assert(s64_buffer_cursor(&editor.buffer)
             == (lines ? size / 2u - size / 2u % 40u : 0u));
-        if (operation == 18u) assert(s64_buffer_cursor(&editor.buffer) == size / 2u);
+        if (operation == 18u || operation == 21u) {
+            assert(s64_buffer_cursor(&editor.buffer) == size / 2u);
+            /* Allow chunk overlap, but no second scan of the suffix. */
+            assert(loaded <= size + size / 10u);
+        }
         if (operation == 19u) {
             assert(replacements == expected_matches);
             assert(s64_buffer_length(&editor.buffer) == size + expected_matches);
@@ -221,6 +261,7 @@ def main():
     args = parser.parse_args()
     production_sources = ["client/src/buffer_reu.c", "client/src/clipboard.c",
                           "client/src/history_reu.c", "client/src/editor.c",
+                          "client/src/editor_format.c",
                           "client/src/document.c", "client/src/charset.c"]
     source_hashes = {}
     header_hashes = {}
@@ -257,9 +298,9 @@ def main():
                          reu_load_calls=int(loads), reu_store_calls=int(stores),
                          reu_loaded_bytes=int(loaded), reu_stored_bytes=int(stored),
                          host_cpu_seconds=float(seconds)))
-    assert len(rows) == 126
+    assert len(rows) == 132
     report = {"measurement": "host REU I/O counters; not latency or C64 cycles",
-              "scope": "production direct Editor functions; excludes shipping overlay/UI",
+              "scope": "production direct Editor functions; Replace All measures the shipping batched routine; excludes shipping overlay/UI",
               "fixture": "midpoint cursor, gap at EOF, word wrap on; setup and position caches excluded",
               "save_scope": "write_wire includes source validation and serialization; save_preflight_and_write adds the former separate preflight. Both exclude DOS and UI",
               "history_limit": "256-byte paste can be undone; 1024-byte paste clears history by existing contract",

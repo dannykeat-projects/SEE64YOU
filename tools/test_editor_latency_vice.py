@@ -31,6 +31,7 @@ SOURCE = r'''
 #include <string.h>
 #include <time.h>
 #include "editor.h"
+#include "editor_internal.h"
 #include "clipboard.h"
 #include "document.h"
 #include "platform/reu.h"
@@ -253,6 +254,19 @@ static void fixture(void)
 int main(void)
 {
     MAIL[0]=1; index=0;
+    /* Unwrapped Down must clamp before a 16-bit column addition overflows. */
+    size=40000u; lines=0; operation=0;
+    fixture();
+    editor.buffer.cursor=size;
+    if(!s64_buffer_append(&editor.buffer,(const unsigned char*)"\nx",2u)) failure(62);
+    editor.buffer.cursor=size;
+    s64_editor_document_loaded(&editor);
+    editor.word_wrap=0;
+    s64_editor_recalculate_position(&editor);
+    s64_editor_down(&editor);
+    if(s64_buffer_cursor(&editor.buffer)!=size+2u) failure(60);
+    s64_editor_up(&editor);
+    if(s64_buffer_cursor(&editor.buffer)!=40000u) failure(61);
 #ifdef S64_NATIVE_WORD_SCAN
     check_word_scan();
     check_word_left();
@@ -303,7 +317,9 @@ int main(void)
                 break;
             case 12: ok=s64_document_write_wire(&document,count_output,0)==S64_DOCUMENT_OK; break;
             case 13: ok=read_source(); break;
-            case 14: ok=s64_editor_replace_all(&editor,"X","YZ",&replacements) == S64_REPLACE_OK; break;
+            /* The harness lacks S64_MANAGED_OVERLAY, so s64_editor_replace_all
+             * falls through to legacy; measure the shipping batched routine. */
+            case 14: ok=s64_editor_replace_all_batched(&editor,"X","YZ",&replacements) == S64_REPLACE_OK; break;
             case 15: s64_editor_page_up(&editor); break;
             case 16: s64_editor_page_down(&editor); break;
             case 17: ok=s64_editor_go_to_line(&editor,lines ? 2u : 1u); break;
@@ -365,7 +381,8 @@ def main():
     source = BUILD / "latency.c"
     source.write_text(SOURCE)
     sources = [source, ROOT / "client/src/buffer_reu.c", ROOT / "client/src/editor.c",
-               ROOT / "client/src/clipboard.c", ROOT / "client/src/history_reu.c",
+               ROOT / "client/src/editor_format.c", ROOT / "client/src/clipboard.c",
+               ROOT / "client/src/history_reu.c",
                ROOT / "client/src/document.c", ROOT / "client/src/charset.c",
                ROOT / "client/src/platform/reu.c", ROOT / "client/src/platform/reu_dma.s",
                ROOT / "client/src/editor_word_scan.s", ROOT / "client/src/editor_wrap_scan.s"]
@@ -448,7 +465,7 @@ def main():
                 process.kill()
                 process.wait(timeout=5)
     report = {"measurement": "VICE C64 emulated clock() jiffies; zero means below resolution",
-              "scope": "production direct Editor functions; excludes shipping overlay/UI and physical input",
+              "scope": "production direct Editor functions; Replace All measures the shipping batched routine; excludes shipping overlay/UI and physical input",
               "fixture": "midpoint cursor, gap at EOF, word wrap on; setup excluded",
               "program_sha256": hashlib.sha256(prg.read_bytes()).hexdigest(),
               "fixture_source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),

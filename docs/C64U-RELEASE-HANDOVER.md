@@ -19,7 +19,9 @@ python3 tools/test_8tml_c64u.py --host "$C64U_IP" \
   --output client/build/candidate-sd --publisher-mouse
 ~~~
 
-Use a separate `--multiformat` run for the additional 8SS and plain text gates. Firmware 1.2.1 can return FTP 550 while staging the empty recovery fixture. Retain the partial receipt and confirm restoration before running another test.
+Use `--multiformat` for the additional 8SS and plain text gates. The diagnostic creates the empty text snapshot through Ultimate-DOS. REST file information must confirm zero bytes before recovery and after Save As. Firmware 1.2.1 can refuse FTP readback of empty files. The harness accepts a 550 only for these two staged fixtures after verifying their size. Retain any partial receipt and confirm restoration before another test.
+
+Add `--replace-check` to `--multiformat` to exercise F6 through the Editor. The single replacement must leave the second match untouched. Sparse and dense Replace All must report 16 and 1,024 replacements respectively. Each case verifies the complete Save As output. Reserve `M8RONE.txt`, `M8RSPARSE.txt` and `M8RDENSE.txt` for these tests. For a focused run, add `--recovery-only`. This partial receipt cannot certify a full release.
 
 Run the optional native storage timing separately with `--storage-only --source-benchmark` and a fresh output path. Run Settings import separately with `--settings-only` and a fresh output path. For publishing, run the full harness with `--publisher-acceptance` and a fresh output path using the existing dedicated T8wn test profile and matching `8TML.KEY`. The fixture covers disposable 8TML, 8SS and TXT creates, replacement, cancellation, exact public readback and positive refusal above the server limit. If a write has an uncertain outcome, inspect remote state before another attempt. Record the failing operation, HTTP code, server error code and message, normalized source hash and outcome. Keep private identifiers, signatures and keys out of shared logs. Repeat the reported 8TML failure with a sanitized copy if available. Use the known-good prior package and the same fixture to distinguish a regression from an endpoint failure.
 
